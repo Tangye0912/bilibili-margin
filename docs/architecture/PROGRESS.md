@@ -124,4 +124,8 @@
 | 业务逻辑与 UI / 存储 / 框架和外部服务合理解耦 | `shared/` 不再依赖 `content/`；`bg/`、`footprint/`、`api/`、kernel 不再依赖 `ui/`；设置读写只经 `shared/settings.ts` |
 | 新增功能可以在明确的模块边界内完成 | 新增设置 = 接口一行 + `SCHEMA` 一行；新增页面 = 新建 `pages/*.ts` + `Pages` 一行（build 从目录派生，P1 校验）；新增消息 = 加类型 + 登记 `MESSAGE_KINDS`；新增冒烟测试 = 调 `launchExtension()` |
 | 已确定的关键架构规范具备自动化防回归检查 | `npm run build` = tsc（含 tests）+ `check:arch`；`tests/unit/architecture.test.ts` 用违规 fixture 验证检查器；CI `smoke.yml` 第一步跑 `check:arch` + 单测 |
-| 所有现有功能、数据兼容性和对外契约得到保留 | vitest 485；每批次迁移后相关冒烟全部重跑；round 3 末用 `test:smoke:all` 跑完整 128 个冒烟（结果见下）；`manifest.json` / 存储键 / 消息种类 / 页面模块清单均未变 |
+| 所有现有功能、数据兼容性和对外契约得到保留 | vitest 485；每批次迁移后相关冒烟全部重跑；round 3 末 `npm run test:smoke:all` 跑完整 suite：**127/128 PASS（25.6 min）**，唯一失败 `search-controls.mjs` 在 `main@280e9d8` 上同样失败（孤儿本地测试，断言 `native hydration replacement receives exactly one new lens`，与治理无关，Q-4）；`manifest.json` / 存储键 / 消息种类 / 页面模块清单均未变 |
+
+## 结论（round 3）
+
+任务池 [TASKS.md](TASKS.md) 已无 `todo`：高价值治理任务全部 done，其余为 dropped（附理由）或 blocked（需产品决策：Q-1 `RedesignPage` 两轴、Q-2 顶栏开关空操作、Q-3 相对时间阈值、Q-4 孤儿测试纳入 CI、T-B3-6 activity 直读）。后续维护：改架构先改 README §2/§3，必要时写 ADR；`check:arch` 与单测在 `npm run build` / CI 自动执行；新增冒烟测试用 `tests/harness.mjs`。分支 `governance/architecture`（12 个 commit）未合并，待审阅后合并到 `main`。
