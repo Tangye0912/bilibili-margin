@@ -1,6 +1,6 @@
 import { build } from 'vite';
 import { wgslVitePlugin } from '@vgpu/wgsl/loader-vite';
-import { cp, rm, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { transformRadii } from './radius.mjs';
 
 // 圆角强度（v0.50，设置 → 布局与细节 → 圆角）：把 CSS 里所有 px / em 圆角改成乘 --margin-rk（html 上设置，默认 1）。
@@ -26,6 +26,17 @@ const groups = (currentNotes ?? '').split(/^### /m).slice(1).map(section => {
 if (!groups.length) throw new Error('Missing categorized release notes for ' + manifest.version_name);
 const define = { __MARGIN_RELEASE_NOTES__: JSON.stringify(groups) };
 
+const minify = !process.env.NOMIN;
+const plugins = [wgslVitePlugin({ minify: { whitespace: true } }), radiusPlugin];
+/** 所有 bundle 共用的构建选项；每个入口单独一次 build，所以它们之间不共享 chunk */
+const base = (target = 'chrome110') => ({
+  configFile: false, define,
+  publicDir: false,
+  logLevel: 'warn',
+  plugins,
+  build: { outDir: 'dist', emptyOutDir: false, target, minify },
+});
+
 // 经典脚本（IIFE）：内容脚本入口、弹窗、后台 service worker
 const entries = [
   { name: 'content', entry: 'src/content/main.ts' },
@@ -33,62 +44,42 @@ const entries = [
   { name: 'background', entry: 'src/background/sw.ts' },
   { name: 'autoplayExt', entry: 'src/content/autoplay-ext.ts' },
 ];
-// 按路由动态 import 的页面模块（ES，共享代码自动拆成 pages/chunk-*.js）
-const PAGES = ['home', 'watch', 'space', 'message', 'history', 'feed', 'detail', 'space-hooks', 'danmaku-jump', 'danmaku-airborne', 'channel-carousel', 'search-exact'];
+// 按路由动态 import 的页面模块（ES，共享代码自动拆成 pages/chunk-*.js）。
+// 清单以 src/content/pages/ 目录为权威（ADR-0003），与 main.ts 的 Pages 类型由 check-architecture.mjs 校验一致。
+const PAGES = (await readdir('src/content/pages')).filter((f) => f.endsWith('.ts')).map((f) => f.replace(/\.ts$/, '')).sort();
 
 await rm('dist', { recursive: true, force: true });
 await mkdir('dist', { recursive: true });
 
 for (const { name, entry } of entries) {
+  const opts = base();
+  await build({ ...opts, build: { ...opts.build, lib: { entry, name: `margin_${name}`, formats: ['iife'], fileName: () => `${name}.js` } } });
+}
+
+{
+  const opts = base();
   await build({
-    configFile: false, define,
-    publicDir: false,
-    logLevel: 'warn',
-    plugins: [wgslVitePlugin({ minify: { whitespace: true } }), radiusPlugin],
+    ...opts,
     build: {
-      outDir: 'dist',
-      emptyOutDir: false,
-      target: 'chrome110',
-      minify: !process.env.NOMIN,
-      lib: { entry, name: `margin_${name}`, formats: ['iife'], fileName: () => `${name}.js` },
+      ...opts.build,
+      lib: {
+        entry: Object.fromEntries(PAGES.map((p) => [p, `src/content/pages/${p}.ts`])),
+        formats: ['es'],
+        fileName: (_f, name) => `pages/${name}.js`,
+      },
+      rolldownOptions: { output: { minify, chunkFileNames: 'pages/chunk-[hash].js' } },
     },
   });
 }
 
-await build({
-  configFile: false, define,
-  publicDir: false,
-  logLevel: 'warn',
-  plugins: [wgslVitePlugin({ minify: { whitespace: true } }), radiusPlugin],
-  build: {
-    outDir: 'dist',
-    emptyOutDir: false,
-    target: 'chrome110',
-    minify: !process.env.NOMIN,
-    lib: {
-      entry: Object.fromEntries(PAGES.map((p) => [p, `src/content/pages/${p}.ts`])),
-      formats: ['es'],
-      fileName: (_f, name) => `pages/${name}.js`,
-    },
-    rolldownOptions: { output: { minify: !process.env.NOMIN, chunkFileNames: 'pages/chunk-[hash].js' } },
-  },
-});
-
 // 流光（WebGPU / vgpu，约 200KB）单独打包，只有用户选到这款背景时才由内容脚本动态 import
-await build({
-  configFile: false, define,
-  publicDir: false,
-  logLevel: 'warn',
-  plugins: [wgslVitePlugin({ minify: { whitespace: true } }), radiusPlugin],
-  build: {
-    outDir: 'dist',
-    emptyOutDir: false,
-    target: 'chrome113',
-    minify: !process.env.NOMIN,
-    lib: { entry: 'src/content/bg/flux/index.ts', formats: ['es'], fileName: () => 'flux.js' },
-    rolldownOptions: { output: { minify: !process.env.NOMIN } },
-  },
-});
+{
+  const opts = base('chrome113');
+  await build({
+    ...opts,
+    build: { ...opts.build, lib: { entry: 'src/content/bg/flux/index.ts', formats: ['es'], fileName: () => 'flux.js' }, rolldownOptions: { output: { minify } } },
+  });
+}
 
 await cp('public', 'dist', { recursive: true });
 const popup = await readFile('dist/popup.html', 'utf8');

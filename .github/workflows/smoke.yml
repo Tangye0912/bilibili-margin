@@ -18,8 +18,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Unit test (settings / filter / md5 / footprint)
-        run: npm run test:unit
+      - name: Architecture boundaries, unit tests (settings / filter / md5 / footprint / routes)
+        run: |
+          npm run check:arch
+          npm run test:unit
       - name: Heatmap migration, pagination and error recovery
         run: node --test tests/heatmap-reliability.cjs
       - run: npx playwright install --with-deps chromium
