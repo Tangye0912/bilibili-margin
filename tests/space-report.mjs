@@ -1,18 +1,12 @@
 import assert from 'node:assert/strict';
-import { resolve } from 'node:path';
-import { chromium } from 'playwright';
-import { installMocks } from './mocks.mjs';
+import { launchExtension } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const context = await chromium.launchPersistentContext('', {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, args: ['--headless=new', `--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
+let context, close;
 try {
   let signedIn = false;
-  await installMocks(context, url => {
+  ({ ctx: context, close } = await launchExtension({ name: 'space-report', viewport: { width: 1280, height: 720 }, args: ['--headless=new'], override: url => {
     if (!signedIn && url.includes('/x/web-interface/nav')) return { code: -101, data: { isLogin: false } };
-  });
+  } }));
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   const more = page.getByRole('button', { name: '更多操作', exact: true });
@@ -40,4 +34,4 @@ try {
   await page.getByRole('link', { name: '原版本人视角' }).waitFor();
   assert.equal(await more.count(), 0);
   console.log('PASS guest and signed-in report handoffs, target UID, native page, Escape focus and own space');
-} finally { await context.close(); }
+} finally { await close?.(); }

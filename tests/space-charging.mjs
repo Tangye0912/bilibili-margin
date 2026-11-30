@@ -1,30 +1,18 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { readFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { tmpdir } from 'node:os';
-import { installMocks } from './mocks.mjs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
 // 空间页「全部 / 充电视频」筛选：原生空间「更多筛选 → 充电专属」用 arc/search 的 special_type=charging，
 // 不带筛选时 list.slist 给出充电专属数量；数量为 0 时不显示筛选。
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/space-charging');
-mkdirSync(out, { recursive: true });
+const out = outDir('tests/artifacts/space-charging');
 const videos = JSON.parse(readFileSync(new URL('./fixtures/pop.json', import.meta.url), 'utf8'));
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-space-charging-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, args: ['--headless=new', '--no-sandbox', `--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-  viewport: { width: 1440, height: 1000 }, locale: 'zh-CN',
-});
 const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 const charging = videos.slice(0, 4);
 const requests = [], results = [], errors = [];
-const page = context.pages()[0];
-page.on('pageerror', error => errors.push(error.message));
-const row = (v, paid) => ({ bvid: v.bvid, title: v.title, pic: v.pic, length: mmss(v.dur), author: '映间编辑部', mid: 2, play: v.play, video_review: 1, created: v.pub,
-  elec_arc_badge: paid ? '充电专属' : '', is_charging_arc: paid });
-try {
-  await installMocks(context, async url => {
+const { ctx: context, worker, close } = await launchExtension({
+  name: 'space-charging', args: ['--headless=new', '--no-sandbox'], viewport: { width: 1440, height: 1000 }, locale: 'zh-CN',
+  override: async url => {
     const u = new URL(url);
     if (!u.pathname.includes('/arc/search')) return;
     const mid = u.searchParams.get('mid');
@@ -37,8 +25,13 @@ try {
       return { code: 0, data: { list: { vlist: list.map(v => row(v, true)), slist: [], tlist: {} }, page: { count: list.length } } };
     }
     return { code: 0, data: { list: { vlist: videos.slice(0, 12).map((v, i) => row(v, i < 4)), slist: [{ count: charging.length, name: '充电专属', special_type: 'charging' }], tlist: {} }, page: { count: 12 } } };
-  });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  },
+});
+const page = context.pages()[0];
+page.on('pageerror', error => errors.push(error.message));
+const row = (v, paid) => ({ bvid: v.bvid, title: v.title, pic: v.pic, length: mmss(v.dur), author: '映间编辑部', mid: 2, play: v.play, video_review: 1, created: v.pub,
+  elec_arc_badge: paid ? '充电专属' : '', is_charging_arc: paid });
+try {
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': { intro: false, theme: 'dark' } }));
   const cards = page.locator('#margin-root .main > .grid .card:not(.sk)');
   const kind = page.locator('#margin-root .sp-kind');
@@ -101,6 +94,6 @@ try {
   assert.deepEqual(errors, []);
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify({ results, requests, errors }, null, 2));
-  await context.close();
+  await close();
 }
 console.log(JSON.stringify(results));

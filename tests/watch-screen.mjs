@@ -1,22 +1,15 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { chromium } from 'playwright';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const extension = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/watch-screen');
-mkdirSync(out, { recursive: true });
+const out = outDir('tests/artifacts/watch-screen');
 const results = [], errors = [];
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-screen-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true,
-  args: ['--headless=new', '--no-sandbox', `--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+const { ctx: context, worker, close } = await launchExtension({
+  name: 'screen', args: ['--headless=new', '--no-sandbox'],
   viewport: { width: 1440, height: 900 }, locale: 'zh-CN',
 });
 try {
-  await installMocks(context);
   await context.route('https://live.bilibili.com/12345', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html>
     <html><head><meta charset="utf-8"></head><body>
     <div class="live-room-app"><div class="app-content"><div class="app-body">
@@ -26,7 +19,6 @@ try {
     <button id="native-full" style="position:fixed;right:16px;bottom:16px;z-index:2147483647">进入全屏</button>
     <script>document.getElementById('native-full').onclick=()=>document.getElementById('fullscreen-container').requestFullscreen();</script>
     </body></html>` }));
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const seed = patch => worker.evaluate(patch => chrome.storage.local.set({ 'margin:settings': {
     intro: false, theme: 'dark', bg: { mode: 'off' }, wide: false, autoWeb: false, webScroll: false, ...patch,
   } }), patch);
@@ -305,6 +297,6 @@ try {
   });
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2));
-  await context.close();
+  await close();
 }
 if (results.some(result => !result.ok) || errors.length) process.exitCode = 1;

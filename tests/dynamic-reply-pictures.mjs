@@ -1,13 +1,10 @@
 // 动态评论区里的配图也用页内查看器打开（和正文配图一致），不再新开标签页直接打开原图；中键 / Ctrl 点仍按链接打开。
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { resolve, join } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist'), out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/dynamic-reply-pictures');
-mkdirSync(out, { recursive: true });
+const out = outDir('tests/artifacts/dynamic-reply-pictures');
 const results = [], errors = [];
 const PICS = ['https://i0.hdslb.com/bfs/new_dyn/reply-a.png', 'https://i0.hdslb.com/bfs/new_dyn/reply-b.jpg'];
 const item = { id_str: '9001', type: 'DYNAMIC_TYPE_WORD', basic: { comment_type: 17, comment_id_str: '9001' },
@@ -15,19 +12,16 @@ const item = { id_str: '9001', type: 'DYNAMIC_TYPE_WORD', basic: { comment_type:
     module_dynamic: { desc: { text: '评论配图验证' } }, module_stat: { comment: { count: 1 }, like: { count: 2 }, forward: { count: 0 } } } };
 const reply = { rpid: 501, member: { uname: '贴图读者', mid: 501, avatar: 'https://i0.hdslb.com/bfs/mock/avatar.jpg' },
   content: { message: '看这张图', pictures: PICS.map(img_src => ({ img_src })) }, rcount: 0 };
-const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-reply-pics-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, viewport: { width: 1440, height: 1000 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
-try {
-  await installMocks(ctx, async (url) => {
+const { ctx, worker, close } = await launchExtension({
+  name: 'reply-pics',
+  override: async (url) => {
     const p = new URL(url).pathname;
     if (p.endsWith('/feed/all')) return { code: 0, data: { items: [item], has_more: false, offset: '' } };
     if (p === '/x/v2/reply') return { code: 0, data: { replies: [reply], page: { count: 1, size: 8 } } };
     return undefined;
-  });
-  const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
+  },
+});
+try {
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': { intro: false, weather: false, footprint: false, feedFollowList: false, bg: { mode: 'off' }, theme: 'dark' } }));
   const page = await ctx.newPage(); page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('https://t.bilibili.com/');
@@ -63,5 +57,5 @@ try {
   results.forEach((result) => console.log('PASS ' + result));
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2));
-  await ctx.close();
+  await close();
 }

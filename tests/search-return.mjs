@@ -1,22 +1,14 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
-const ext = resolve(process.env.SMOKE_EXT || 'dist'), out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/search-return');
-mkdirSync(out, { recursive: true });
-const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-search-return-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, viewport: { width: 1440, height: 1000 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
+const out = outDir('tests/artifacts/search-return');
+const { ctx, worker, close } = await launchExtension({ name: 'search-return' });
 const results = [], errors = [];
 try {
-  await installMocks(ctx);
   await ctx.route('https://search.bilibili.com/**', r => r.request().resourceType() === 'document' ? r.fulfill({ contentType: 'text/html', body: `<!doctype html><meta charset="utf-8"><title>Results</title>
     <main><div class="search-header"><form class="search-input-wrap" style="display:flex;align-items:center"><input class="search-input-el" name="keyword" type="search" aria-label="本页搜索" value="折射"></form></div></main>` }) : r.fallback());
-  const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker'), page = await ctx.newPage();
+  const page = await ctx.newPage();
   page.on('pageerror', e => errors.push(e.message));
   // The results page belongs to Bilibili: retain its editable query and native submit handler.
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': { intro:false, theme:'dark', bg:{mode:'off'}, searchStyle:'new', cmdK:true } }));
@@ -138,5 +130,5 @@ try {
     results.push({ mode: `watch-${searchStyle}`, shortcutsIsolated: true, imeEnterPreserved: true });
   }
   assert.deepEqual(errors, []);
-} finally { writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2)); await ctx.close(); }
+} finally { writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2)); await close(); }
 console.log(JSON.stringify(results));

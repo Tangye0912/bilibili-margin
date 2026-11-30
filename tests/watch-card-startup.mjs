@@ -1,13 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { chromium } from 'playwright';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/watch-card-startup');
-mkdirSync(out, { recursive: true });
+const out = outDir('tests/artifacts/watch-card-startup');
 const results = [], errors = [];
 const left = `<div class="left-container">
   <div class="video-info-container"><h1 class="video-title">播放器启动回归</h1></div>
@@ -43,16 +39,12 @@ const fixture = scenario => `<!doctype html><html><head><meta charset="utf-8"><s
   observe();
 </script></body></html>`;
 
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-card-startup-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, args: ['--headless=new', '--no-sandbox', `--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-  viewport: { width: 1440, height: 1000 }, locale: 'zh-CN',
+const { ctx: context, worker, close } = await launchExtension({
+  name: 'card-startup', args: ['--headless=new', '--no-sandbox'], locale: 'zh-CN',
 });
 try {
-  await installMocks(context);
   let scenario = 'hydrated';
   await context.route('https://www.bilibili.com/video/**', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: fixture(scenario) }));
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': {
     intro: false, wide: false, autoWeb: false, webScroll: false, theme: 'dark', bg: { mode: 'off' },
   } }));
@@ -170,6 +162,6 @@ try {
   finally { await delayed.close(); }
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2));
-  await context.close();
+  await close();
 }
 if (results.some(result => !result.ok) || errors.length) process.exitCode = 1;

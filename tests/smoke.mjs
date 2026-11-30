@@ -4,19 +4,17 @@ import { draftValue } from './message-draft.mjs';
 //   npm run build && node tests/smoke.mjs
 // 环境变量：CHROMIUM_PATH 指定浏览器（默认用 Playwright 自带的 chromium），SMOKE_OUT 截图目录（默认 tests/artifacts），
 // SMOKE_THEMES=light,dark，SMOKE_ONLY=home,watch 只跑部分页面，SMOKE_FEATURES 可选择功能用例。
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { apiBody, installMocks } from './mocks.mjs';
+import { writeFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { apiBody } from './mocks.mjs';
+import { extDir, launchExtension, outDir } from './harness.mjs';
 
-const EXT = resolve(process.env.SMOKE_EXT || 'dist');
-const OUT = resolve(process.env.SMOKE_OUT || 'tests/artifacts');
+const EXT = extDir();
+const OUT = outDir('tests/artifacts');
 const THEMES = (process.env.SMOKE_THEMES || 'light,dark').split(',');
 const ONLY = process.env.SMOKE_ONLY ? process.env.SMOKE_ONLY.split(',') : null;
 const FEATURES = process.env.SMOKE_FEATURES ? process.env.SMOKE_FEATURES.split(',') : null;
 if (!existsSync(join(EXT, 'manifest.json'))) { console.error('dist/ 不存在，先 npm run build'); process.exit(2); }
-mkdirSync(OUT, { recursive: true });
 
 const R = "document.getElementById('margin-root')?.shadowRoot";
 /** 每个页面：地址 + 在页面里求值、返回缺失项列表的检查 */
@@ -78,21 +76,11 @@ const results = [];
 let failed = 0;
 
 for (const theme of THEMES) {
-  const dir = mkdtempSync(join(tmpdir(), 'margin-smoke-'));
-  const exe = process.env.SMOKE_BUNDLED ? undefined : process.env.CHROMIUM_PATH || (existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined);
-  const ctx = await chromium.launchPersistentContext(dir, {
-    ...(exe ? { executablePath: exe } : { channel: 'chromium' }),
-    headless: true,
-    args: ['--headless=new', '--no-sandbox', `--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`, '--autoplay-policy=no-user-gesture-required'],
-    viewport: { width: 1440, height: 900 },
-    locale: 'zh-CN',
-    colorScheme: theme,
-  });
   let mockOverride = null;
-  await installMocks(ctx, (u) => mockOverride?.(u));
+  const exe = process.env.SMOKE_BUNDLED ? undefined : process.env.CHROMIUM_PATH || (existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined);
+  const { ctx, worker: sw, close } = await launchExtension({ name: 'smoke', viewport: { width: 1440, height: 900 }, locale: 'zh-CN', colorScheme: theme, executablePath: exe, optionalWorker: true,
+    args: ['--headless=new', '--no-sandbox', '--autoplay-policy=no-user-gesture-required'], override: (u) => mockOverride?.(u) });
   await ctx.addInitScript(() => { try { sessionStorage.setItem('margin:intro-played', '1'); } catch { /* */ } });
-  let sw = ctx.serviceWorkers()[0];
-  if (!sw) sw = await ctx.waitForEvent('serviceworker', { timeout: 10_000 }).catch(() => null);
 
   const page = ctx.pages()[0] ?? await ctx.newPage();
   let requests = [];
@@ -1638,8 +1626,7 @@ for (const theme of THEMES) {
     results.push({ theme, name: 'service-worker', ok: false });
     console.log(`FAIL ${theme} background service worker not running`);
   }
-  await ctx.close();
-  rmSync(dir, { recursive: true, force: true });
+  await close();
 }
 
 writeFileSync(join(OUT, 'results.json'), JSON.stringify(results, null, 2));

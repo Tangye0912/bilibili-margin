@@ -1,30 +1,23 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { resolve, join } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
-const extension = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/favorites-recovery');
-mkdirSync(out, { recursive: true });
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-fav-recovery-')), {
-  channel: 'chromium', headless: true, viewport: { width: 1440, height: 1000 },
-  args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
-});
+import { launchExtension, outDir } from './harness.mjs';
+
+const out = outDir('tests/artifacts/favorites-recovery');
 const results = [], errors = [], requests = [];
 let mode = '412', releaseList;
-try {
-  await installMocks(context, async address => {
-    if (address.includes('/fav/folder/created/list')) {
-      if (mode === 'list-slow') await new Promise(resolve => { releaseList = resolve; });
-      return { code: 0, data: {
+const { ctx: context, worker, close } = await launchExtension({ name: 'fav-recovery', override: async address => {
+  if (address.includes('/fav/folder/created/list')) {
+    if (mode === 'list-slow') await new Promise(resolve => { releaseList = resolve; });
+    return { code: 0, data: {
       list: Array.from({ length: 50 }, (_, i) => ({ id: 60000 + i, title: `收藏 ${i}`, media_count: 4, attr: 2,
         cover: 'https://i0.hdslb.com/folder.jpg' })),
-      } };
-    }
-    return null;
-  });
+    } };
+  }
+  return null;
+} });
+try {
   await context.route('**/x/v3/fav/resource/list?*', async route => {
     const url = new URL(route.request().url());
     const id = Number(url.searchParams.get('media_id')), page = Number(url.searchParams.get('pn'));
@@ -44,7 +37,6 @@ try {
       contentType: 'application/json', headers: { 'access-control-allow-origin': 'https://www.bilibili.com', 'access-control-allow-credentials': 'true' },
       body: JSON.stringify(body) }).catch(() => {});
   });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': {
     intro: false, theme: 'dark', bg: { mode: 'off' }, weather: false, footprint: false, reduceMotion: true,
   } }));
@@ -154,6 +146,6 @@ try {
   assert.deepEqual(errors, []);
 } finally {
   writeFileSync(join(out, 'report.json'), JSON.stringify({ results, errors, requests }, null, 2));
-  await context.close();
+  await close();
 }
 if (results.some(result => !result.passed)) process.exitCode = 1;

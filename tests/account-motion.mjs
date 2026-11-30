@@ -1,20 +1,14 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const ext=resolve(process.env.SMOKE_EXT||'dist'),out=resolve(process.env.SMOKE_OUT||'tests/artifacts/account-motion');
-mkdirSync(out,{recursive:true});const results=[],errors=[];
-const ctx=await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(),'margin-account-motion-')),{
-  executablePath:process.env.CHROMIUM_PATH,channel:process.env.CHROMIUM_PATH?undefined:'chromium',headless:true,
+const out=outDir('tests/artifacts/account-motion');const results=[],errors=[];
+const {ctx,worker,close}=await launchExtension({name:'account-motion',args:['--headless=new','--no-sandbox'],
   viewport:{width:2560,height:1440},deviceScaleFactor:1.5,
-  args:['--headless=new','--no-sandbox',`--disable-extensions-except=${ext}`,`--load-extension=${ext}`],
 });
 try {
- await installMocks(ctx);
- const worker=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker'),page=await ctx.newPage();
+ const page=await ctx.newPage();
  page.on('pageerror',e=>errors.push(e.message));
  await page.emulateMedia({reducedMotion:'no-preference'});
  for(const draggable of [false,true]){
@@ -88,5 +82,5 @@ try {
   }
  }
  assert.deepEqual(errors,[]);
-}finally{writeFileSync(join(out,'results.json'),JSON.stringify({results,errors},null,2));await ctx.close();}
+}finally{writeFileSync(join(out,'results.json'),JSON.stringify({results,errors},null,2));await close();}
 console.log(JSON.stringify(results));

@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { DynamicPicture } from './dynamic-publish';
 import { getJSON, postForm, postJSON, https } from './http';
-import { parseCountText, parseDurationText } from '../parse';
+import { parseCountText, parseDurationText } from '../../shared/parse';
 import type { Video } from './feed';
 /** 一条动态，抽成渲染需要的最小结构 */
 export interface DynText { text: string; emoji?: string }

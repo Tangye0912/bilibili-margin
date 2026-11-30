@@ -1,22 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { chromium } from 'playwright';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/lightbox');
-mkdirSync(out, { recursive: true });
+const out = outDir('tests/artifacts/lightbox');
 const results = [], errors = [];
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-lightbox-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-  viewport: { width: 1280, height: 800 }, locale: 'zh-CN',
-});
+const { ctx: context, worker, close: closeBrowser } = await launchExtension({ name: 'lightbox', viewport: { width: 1280, height: 800 }, locale: 'zh-CN' });
 try {
-  await installMocks(context);
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': { intro: false, theme: 'dark', bg: { mode: 'off' } } }));
   const page = await context.newPage();
   page.on('pageerror', error => errors.push(error.message));
@@ -89,6 +79,6 @@ try {
   });
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2));
-  await context.close();
+  await closeBrowser();
 }
 if (results.some(result => !result.ok) || errors.length) process.exitCode = 1;

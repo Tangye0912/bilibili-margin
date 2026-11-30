@@ -1,26 +1,17 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { readFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { tmpdir } from 'node:os';
-import { installMocks } from './mocks.mjs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/space-content');
-mkdirSync(out, { recursive: true });
+const out = outDir('tests/artifacts/space-content');
 const videos = JSON.parse(readFileSync(new URL('./fixtures/pop.json', import.meta.url), 'utf8'));
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-space-content-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, args: ['--headless=new', '--no-sandbox', `--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-  viewport: { width: 1440, height: 1000 }, locale: 'zh-CN',
-});
 let failAudio = false, emptyAudio = false, holdArticle = false, releaseArticle;
 const requests = [], results = [], errors = [];
-const page = context.pages()[0];
-page.on('pageerror', error => errors.push(error.message));
 const folder = (id, attr = 0) => ({ id, mid: 2, title: `收藏夹 ${id}`, media_count: 2, attr, cover: videos[0].pic });
-try {
-  await installMocks(context, async url => {
+const { ctx: context, worker, close } = await launchExtension({
+  name: 'space-content', args: ['--headless=new', '--no-sandbox'],
+  viewport: { width: 1440, height: 1000 }, locale: 'zh-CN',
+  override: async url => {
     const u = new URL(url);
     if (u.pathname.includes('/opus/feed/space')) {
       requests.push(url);
@@ -47,8 +38,11 @@ try {
       const v = videos[pn];
       return { code: 0, data: { medias: [{ type: 2, attr: 0, bvid: v.bvid, title: v.title, cover: v.pic, duration: v.dur, upper: { mid: v.mid, name: v.name }, cnt_info: { play: v.play } }], has_more: pn < 2 } };
     }
-  });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  },
+});
+const page = context.pages()[0];
+page.on('pageerror', error => errors.push(error.message));
+try {
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': { intro: false, theme: 'dark', glass: 'liquid' } }));
   const content = page.locator('#margin-root .main > .grid .sp-content-card');
   for (const [path, tab, expected] of [['article', 'article', '第一页图文'], ['upload/opus', 'article', '第一页图文'], ['audio', 'audio', '第 1 页音频'], ['upload/audio', 'audio', '第 1 页音频']]) {
@@ -146,6 +140,6 @@ try {
   assert.deepEqual(errors, []);
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify({ results, requests, errors }, null, 2));
-  await context.close();
+  await close();
 }
 console.log(JSON.stringify(results));

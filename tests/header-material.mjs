@@ -1,17 +1,13 @@
 // Built extension, real header mounts, offline Bilibili responses. SMOKE_EXT can point at a release.
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { chromium } from 'playwright';
-import { installMocks } from './mocks.mjs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/header-material');
-mkdirSync(out, { recursive: true });
-const ctx = await chromium.launchPersistentContext('', {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, viewport: { width: 1440, height: 900 }, locale: 'zh-CN',
-  args: ['--headless=new', '--no-sandbox', `--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+const out = outDir('tests/artifacts/header-material');
+const { ctx, worker: sw, seed: set, close } = await launchExtension({
+  name: 'header-material', args: ['--headless=new', '--no-sandbox'],
+  viewport: { width: 1440, height: 900 }, locale: 'zh-CN',
 });
 const results = [], errors = [];
 const darkBands = 'linear-gradient(115deg,#292e36 0% 24%,#556f83 24% 40%,#4b3945 40% 58%,#20252a 58% 78%,#426568 78%) 0 0 / 440px 100%';
@@ -59,12 +55,6 @@ async function strip(top, filename) {
   }, image.toString('base64'));
 }
 try {
-  await installMocks(ctx);
-  const sw = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
-  const set = patch => sw.evaluate(async patch => {
-    const key = 'margin:settings', current = (await chrome.storage.local.get(key))[key];
-    await chrome.storage.local.set({ [key]: { ...current, ...patch } });
-  }, patch);
   const page = ctx.pages()[0];
   page.setDefaultTimeout(7000);
   page.on('pageerror', e => errors.push(e.message));
@@ -212,5 +202,5 @@ try {
   assert.deepEqual(errors, []);
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2));
-  await ctx.close();
+  await close();
 }

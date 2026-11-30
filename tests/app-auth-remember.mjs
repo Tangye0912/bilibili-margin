@@ -1,34 +1,28 @@
 // Synthetic credentials only. Exercises the built extension and real browser restarts.
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { installMocks } from './mocks.mjs';
+import { launchExtension, outDir } from './harness.mjs';
 
-const out = resolve(process.env.SMOKE_OUT || 'delivery/app-auth-remember');
-mkdirSync(out, { recursive: true });
+// Every launch reuses ONE profile so storage survives the real browser restarts under test; close() therefore
+// leaves the profile in place and the finally block removes it.
+const out = outDir('delivery/app-auth-remember');
 const profile = mkdtempSync(join(tmpdir(), 'margin-remember-'));
-const ext = resolve('dist');
 const token = 'fixture_remember_token_123456789';
 const checks = [];
-let context, popup, worker;
+let context, popup, worker, close;
 const send = message => popup.evaluate(message => chrome.runtime.sendMessage({ margin: 'app', ...message }), message);
 const state = () => send({ op: 'state' });
 async function launch() {
-  context = await chromium.launchPersistentContext(profile, {
-    channel: 'chromium', headless: true, viewport: { width: 1440, height: 1000 },
-    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-  });
-  await installMocks(context);
-  worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  ({ ctx: context, worker, close } = await launchExtension({ name: 'remember', profile }));
   popup = await context.newPage();
   await popup.goto(`chrome-extension://${new URL(worker.url()).host}/popup.html`);
 }
 async function save(expiresIn = 90 * 86400) {
   assert.equal((await send({ op: 'save', key: token, mid: 123, expiresIn })).ok, true);
 }
-async function restart() { await context.close(); await launch(); }
+async function restart() { await close(); await launch(); }
 try {
   await launch();
   assert.deepEqual(await state(), { ok: true, authed: false, remember: false, mid: 0, exp: 0 });
@@ -131,7 +125,8 @@ try {
   assert.equal((await state()).authed, false);
   checks.push('concurrent save/opt-out/revoke leave consistent empty state');
 } finally {
-  await context?.close();
+  await close?.();
   writeFileSync(join(out, 'report.json'), JSON.stringify({ passed: checks.length, checks }, null, 2));
+  try { rmSync(profile, { recursive: true, force: true, maxRetries: 10 }); } catch { /* best effort */ }
 }
 console.log(JSON.stringify({ passed: checks.length, checks }));

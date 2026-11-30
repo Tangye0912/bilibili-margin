@@ -1,17 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { chromium } from 'playwright';
-import { installMocks } from './mocks.mjs';
+import { launchExtension } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const browser = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-resume-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, args: [`--load-extension=${ext}`, `--disable-extensions-except=${ext}`],
-});
+const { ctx: browser, close } = await launchExtension({ name: 'resume' });
 try {
-  await installMocks(browser);
   const page = await browser.newPage();
   const id = 'BV14W4B6sET9', sibling = 'BV1kuxM6bE2A';
   const entry = 'https://www.bilibili.com/list/watchlater?bvid=' + id;
@@ -36,4 +27,4 @@ try {
   assert.equal(new URL(page.url()).searchParams.get('p'),'1');
   assert.equal(historyCalls,2);
   console.log('PASS native queue part, series episode, and explicit episode selection');
-} finally { await browser.close(); }
+} finally { await close(); }

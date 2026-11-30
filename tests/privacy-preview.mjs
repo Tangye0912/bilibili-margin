@@ -1,36 +1,28 @@
 // All pages, accounts and credentials in this test are fixtures. No live account is used.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { chromium } from 'playwright';
 import { build } from 'vite';
-import { installMocks } from './mocks.mjs';
+import { launchExtension, outDir } from './harness.mjs';
 
-const out = resolve(process.env.SMOKE_OUT || 'artifacts/privacy-runtime');
-mkdirSync(out, { recursive: true });
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
+const out = outDir('artifacts/privacy-runtime');
 const profile = mkdtempSync(join(tmpdir(), 'margin-privacy-'));
 const results = [], errors = [], externalRequests = [];
 const hosts = new Set(['ipwho.is', 'api.open-meteo.com', 'geocoding-api.open-meteo.com', 'bsbsb.top', 'api.github.com']);
 const fixtureToken = 'privacy_fixture_credential_1234567890';
-const launch = () => chromium.launchPersistentContext(profile, {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, viewport: { width: 1440, height: 1000 }, colorScheme: 'dark', locale: 'zh-CN',
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
+const launch = () => launchExtension({ name: 'privacy', profile, colorScheme: 'dark', locale: 'zh-CN' });
 async function check(name, fn) {
   try { await fn(); results.push({ name, ok: true }); console.log(`PASS ${name}`); }
   catch (error) { results.push({ name, ok: false, error: error.message }); console.log(`FAIL ${name}: ${error.message}`); }
 }
-let context = await launch();
+let current = await launch(), context = current.ctx;
 try {
-  await installMocks(context);
   context.on('request', request => {
     if (hosts.has(new URL(request.url()).hostname)) externalRequests.push({ url: request.url(), headers: request.headers() });
   });
   context.on('page', page => page.on('pageerror', error => errors.push(error.message)));
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  const worker = current.worker;
   const id = new URL(worker.url()).host;
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': { intro: false, bg: { mode: 'off' } } }));
   const popup = await context.newPage();
@@ -162,10 +154,9 @@ try {
   await page.waitForTimeout(700);
   await page.screenshot({ path: join(out, 'privacy-settings-light.png') });
 
-  await context.close();
-  context = await launch();
-  await installMocks(context);
-  const restartedWorker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  await current.close();
+  current = await launch(); context = current.ctx;
+  const restartedWorker = current.worker;
   await check('browser restart clears the App session credential', async () => {
     assert.equal((await restartedWorker.evaluate(() => chrome.storage.session.get('margin:app-auth')))['margin:app-auth'], undefined);
     const reopened = await context.newPage();
@@ -173,7 +164,7 @@ try {
     assert.equal((await reopened.evaluate(() => chrome.runtime.sendMessage({ margin: 'app', op: 'state' }))).authed, false);
   });
 } finally {
-  await context.close();
+  await current.close();
   writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors, externalRequests }, null, 2));
 }
 assert.equal(results.filter(result => !result.ok).length, 0, 'privacy runtime checks failed');

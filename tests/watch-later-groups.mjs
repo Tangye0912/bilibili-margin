@@ -1,28 +1,17 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { chromium } from 'playwright';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const extension = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/watch-later-groups');
-mkdirSync(out, { recursive: true });
+const out = outDir('tests/artifacts/watch-later-groups');
 const results = [], errors = [];
 const originals = [1, 2, 1, 3, 3].map((mid, i) => ({
   aid: i + 1, bvid: `BVlater${i}`, title: `稍后视频 ${i + 1}`, pic: '', duration: 300,
   progress: i === 0 ? -1 : 30, owner: { mid, name: mid === 3 ? 'UP 乙' : '同名 UP' },
 }));
 let items = originals.slice(), mode = 'normal', deletionFails = false, requests = 0;
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-later-groups-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, args: ['--headless=new', '--no-sandbox', `--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
-  viewport: { width: 1440, height: 900 }, locale: 'zh-CN',
-});
-try {
-  context.setDefaultTimeout(4000);
-  await context.addCookies([{ name: 'bili_jct', value: 'test', domain: '.bilibili.com', path: '/' }]);
-  await installMocks(context, async url => {
+const { ctx: context, worker, close: closeBrowser } = await launchExtension({ name: 'later-groups', args: ['--headless=new', '--no-sandbox'],
+  viewport: { width: 1440, height: 900 }, locale: 'zh-CN', override: async url => {
     if (new URL(url).pathname !== '/x/v2/history/toview') return null;
     requests++;
     const snapshot = items.slice(), responseMode = mode;
@@ -30,7 +19,10 @@ try {
     if (responseMode === 'logout') return { code: -101 };
     if (responseMode === 'error') return { code: -500, message: '暂时不可用' };
     return { code: 0, data: { list: snapshot } };
-  });
+  } });
+try {
+  context.setDefaultTimeout(4000);
+  await context.addCookies([{ name: 'bili_jct', value: 'test', domain: '.bilibili.com', path: '/' }]);
   await context.route('**/x/v2/history/toview/del', async route => {
     const aid = Number(new URLSearchParams(route.request().postData()).get('aid'));
     if (!deletionFails) items = items.filter(item => item.aid !== aid);
@@ -39,7 +31,6 @@ try {
       'access-control-allow-credentials': 'true',
     } });
   });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const seed = patch => worker.evaluate(async patch => {
     const current = (await chrome.storage.local.get('margin:settings'))['margin:settings'] || {};
     await chrome.storage.local.set({ 'margin:settings': { ...current, ...patch } });
@@ -133,6 +124,6 @@ try {
   });
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2));
-  await context.close();
+  await closeBrowser();
 }
 if (results.some(result => !result.ok) || errors.length) process.exitCode = 1;

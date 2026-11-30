@@ -1,20 +1,12 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { resolve, join } from 'node:path';
-import { installMocks } from './mocks.mjs';
-const extension = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'artifacts/pr-completion'); mkdirSync(out, { recursive: true });
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(),'margin-pr-final-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless:true, viewport:{width:1440,height:1000}, args:[`--disable-extensions-except=${extension}`,`--load-extension=${extension}`],
-});
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
+const out = outDir('artifacts/pr-completion');
+const { ctx: context, worker, close } = await launchExtension({ name: 'pr-final' });
 const results=[], errors=[];
 try {
- await installMocks(context);
- const worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker');
- const page=await context.newPage(); page.on('pageerror',error=>errors.push(error.message));
+  const page=await context.newPage(); page.on('pageerror',error=>errors.push(error.message));
  const seed=patch=>worker.evaluate(async patch=>{const saved=(await chrome.storage.local.get('margin:settings'))['margin:settings'];await chrome.storage.local.set({'margin:settings':{...saved,intro:false,bg:{mode:'off'},...patch}});},patch);
  for(const [name,url,host] of [['home','https://www.bilibili.com/','#margin-root'],['watch','https://www.bilibili.com/video/BV1mdxN68E7F/','#margin-watch-top']]) {
    await seed({searchStyle:'classic',homeHide:['search'],glass:'liquid'}); await page.goto(url);
@@ -154,4 +146,4 @@ try {
  await label.waitFor({state:'detached'});
  results.push('native isolated-world location, recycled rows, escaped text and missing data');
  assert.deepEqual(errors,[]); console.log(results);
-} finally {writeFileSync(join(out,'results.json'),JSON.stringify({results,errors},null,2));await context.close();}
+} finally {writeFileSync(join(out,'results.json'),JSON.stringify({results,errors},null,2));await close();}

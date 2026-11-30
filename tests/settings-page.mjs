@@ -1,22 +1,12 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/settings-page');
-mkdirSync(out, { recursive: true });
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-settings-page-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, viewport: { width: 1440, height: 1000 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
+const out = outDir('tests/artifacts/settings-page');
+const { ctx, worker, close } = await launchExtension({ name: 'settings-page' });
 const errors = [], results = [];
 try {
-  await installMocks(ctx);
-  const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': { intro: false, theme: 'dark', bg: { mode: 'off' } } }));
   const page = await ctx.newPage(); page.on('pageerror', e => errors.push(e.message));
   await page.goto('https://www.bilibili.com/');
@@ -75,5 +65,5 @@ try {
   results.forEach(result => console.log('PASS ' + result));
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2));
-  await ctx.close();
+  await close();
 }

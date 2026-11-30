@@ -1,27 +1,18 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { resolve, join } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
 // GitHub #176：简洁平面 + 哔哩蓝/粉时，投稿按钮被 [data-material] 的实底规则改成 --surface，
 // 文字仍是 --margin-primary-fg(#fff)，白底白字。这里锁住三种强调色 + 深浅主题下的实际取值。
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/issues-20261113');
-mkdirSync(out, { recursive: true });
-const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-issues-1113-')), {
-  channel: 'chromium', headless: true, viewport: { width: 1440, height: 1000 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
+const out = outDir('tests/artifacts/issues-20261113');
 const results = [], errors = [];
 const check = async (name, run) => {
   try { await run(); results.push({ name, passed: true }); console.log(`PASS ${name}`); }
   catch (e) { results.push({ name, passed: false, error: e.message }); console.log(`FAIL ${name}: ${e.message}`); throw e; }
 };
+const { ctx, worker, close } = await launchExtension({ name: 'issues-1113' });
 try {
-  await installMocks(ctx);
-  const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
   const page = await ctx.newPage();
   page.on('pageerror', e => errors.push(e.message));
   page.setDefaultTimeout(8000);
@@ -119,5 +110,5 @@ try {
   writeFileSync(join(out, 'report.json'), JSON.stringify({results,errors,scope:'Isolated Chromium extension with mocked Bilibili data; no account writes.'}, null, 2));
   const failed = results.filter(r => !r.passed);
   if (failed.length) process.exitCode = 1;
-  await ctx.close();
+  await close();
 }

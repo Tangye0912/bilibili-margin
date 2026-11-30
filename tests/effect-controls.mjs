@@ -1,22 +1,15 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { chromium } from 'playwright';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const extension = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/effect-controls');
-mkdirSync(out, { recursive: true });
+const out = outDir('tests/artifacts/effect-controls');
 const results = [], errors = [];
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-effects-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, args: ['--headless=new', '--no-sandbox', '--enable-unsafe-swiftshader', ...(process.env.SMOKE_SOFTWARE_GL ? ['--use-angle=swiftshader'] : []), `--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
-  viewport: { width: 1440, height: 1000 }, locale: 'zh-CN', reducedMotion: 'no-preference',
+const { ctx: context, worker, close } = await launchExtension({
+  name: 'effects', args: ['--headless=new', '--no-sandbox', '--enable-unsafe-swiftshader', ...(process.env.SMOKE_SOFTWARE_GL ? ['--use-angle=swiftshader'] : [])],
+  viewport: { width: 1440, height: 1000 }, locale: 'zh-CN',
 });
 try {
-  await installMocks(context);
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const patch = async value => worker.evaluate(async value => {
     const key = 'margin:settings', stored = await chrome.storage.local.get(key);
     await chrome.storage.local.set({ [key]: { ...stored[key], ...value } });
@@ -127,6 +120,6 @@ try {
   }
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2));
-  await context.close();
+  await close();
 }
 if (results.some(result => !result.ok) || errors.length) process.exitCode = 1;

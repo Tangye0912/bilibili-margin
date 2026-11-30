@@ -1,32 +1,25 @@
 // Set HEADER_LIVE=1 for the real anonymous search page instead of the offline native markup.
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { chromium } from 'playwright';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
 // An event keyword can mount Bilibili's full-page Easter-egg overlay over the field.
 const live = process.env.HEADER_LIVE === '1', term = 'typescript', url = `https://search.bilibili.com/all?keyword=${term}`;
-const ext = resolve(process.env.SMOKE_EXT || 'dist'), out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/native-search-material');
-mkdirSync(out, { recursive: true });
-const ctx = await chromium.launchPersistentContext('', {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, viewport: { width: 1440, height: 900 }, locale: 'zh-CN',
-  args: ['--headless=new', '--no-sandbox', `--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+const out = outDir('tests/artifacts/native-search-material');
+// HEADER_LIVE=1 hits the real anonymous page, so no offline routes are installed in that mode.
+const { ctx, seed, close } = await launchExtension({
+  name: 'native-search-material', viewport: { width: 1440, height: 900 }, locale: 'zh-CN', args: ['--headless=new', '--no-sandbox'],
+  ...(live ? { mocks: async () => {} } : {}),
 });
 const results = { live };
 try {
   if (!live) {
-    await installMocks(ctx);
     await ctx.route(url, route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8">
       <style>.search-header{display:grid;place-items:center}.search-input-wrap{display:flex;align-items:center;box-sizing:border-box}.search-input-el{border:0;background:transparent}</style>
       <main id="app"><div class="search-header"><div class="search-input-wrap flex_between"><svg class="search-icon"></svg><input type="text" class="search-input-el" value="${term}"><button class="search-button">搜索</button></div></div></main>` }));
   }
-  const sw = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
-  const set = patch => sw.evaluate(async patch => {
-    const key = 'margin:settings', s = (await chrome.storage.local.get(key))[key];
-    await chrome.storage.local.set({ [key]: { ...s, ...patch } });
-  }, patch);
+  const set = seed;
   await set({ theme: 'dark', glass: 'liquid', radius: 100, intro: false, weather: false, bg: { mode: 'off' } });
   const page = ctx.pages()[0];
   page.setDefaultTimeout(live ? 15000 : 7000);
@@ -101,5 +94,5 @@ try {
   console.log('PASS native search: stable geometry and expected filters at both radii in all three modes');
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify(results, null, 2));
-  await ctx.close();
+  await close();
 }

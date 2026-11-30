@@ -1,36 +1,26 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { resolve, join } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/space-collection-order');
-mkdirSync(out, { recursive: true });
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-collection-order-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, viewport: { width: 1440, height: 1000 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
+const out = outDir('tests/artifacts/space-collection-order');
 const checks = [], requests = [], errors = [];
 let fail = false, hold = false, release;
+const { ctx: context, worker, close } = await launchExtension({ name: 'collection-order', override: async url => {
+  const u = new URL(url), p = u.pathname, q = u.searchParams;
+  if (p.endsWith('/seasons_series_list')) return { code: 0, data: { items_lists: { page: { total: 2 }, seasons_list: [{ meta: { season_id: 1, name: '测试合集', total: 35 } }], series_list: [{ meta: { series_id: 2, name: '测试系列', total: 35 } }] } } };
+  if (p.endsWith('/seasons_archives_list') || p.endsWith('/series/archives')) {
+    const kind = p.endsWith('/series/archives') ? 'series' : 'season';
+    const reverse = kind === 'season' ? q.get('sort_reverse') === 'true' : q.get('sort') === 'asc';
+    const page = Number(q.get(kind === 'season' ? 'page_num' : 'pn'));
+    requests.push({ kind, reverse, page, sort: q.get('sort'), sort_reverse: q.get('sort_reverse') });
+    if (hold) { hold = false; await new Promise(resolve => { release = resolve; }); }
+    if (fail) { fail = false; return { code: -500, message: '测试排序失败' }; }
+    const ids = Array.from({ length: 35 }, (_, i) => reverse ? i + 1 : 35 - i).slice((page - 1) * 30, page * 30);
+    return { code: 0, data: { page: { total: 35 }, archives: ids.map(id => ({ aid: id, bvid: `BV${kind}${id}`, title: `${kind} 视频 ${id}`, pic: 'https://i0.hdslb.com/test.jpg', pubdate: 1600000000 + id, stat: { view: id } })) } };
+  }
+} });
 try {
-  await installMocks(context, async url => {
-    const u = new URL(url), p = u.pathname, q = u.searchParams;
-    if (p.endsWith('/seasons_series_list')) return { code: 0, data: { items_lists: { page: { total: 2 }, seasons_list: [{ meta: { season_id: 1, name: '测试合集', total: 35 } }], series_list: [{ meta: { series_id: 2, name: '测试系列', total: 35 } }] } } };
-    if (p.endsWith('/seasons_archives_list') || p.endsWith('/series/archives')) {
-      const kind = p.endsWith('/series/archives') ? 'series' : 'season';
-      const reverse = kind === 'season' ? q.get('sort_reverse') === 'true' : q.get('sort') === 'asc';
-      const page = Number(q.get(kind === 'season' ? 'page_num' : 'pn'));
-      requests.push({ kind, reverse, page, sort: q.get('sort'), sort_reverse: q.get('sort_reverse') });
-      if (hold) { hold = false; await new Promise(resolve => { release = resolve; }); }
-      if (fail) { fail = false; return { code: -500, message: '测试排序失败' }; }
-      const ids = Array.from({ length: 35 }, (_, i) => reverse ? i + 1 : 35 - i).slice((page - 1) * 30, page * 30);
-      return { code: 0, data: { page: { total: 35 }, archives: ids.map(id => ({ aid: id, bvid: `BV${kind}${id}`, title: `${kind} 视频 ${id}`, pic: 'https://i0.hdslb.com/test.jpg', pubdate: 1600000000 + id, stat: { view: id } })) } };
-    }
-  });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': { intro: false, theme: 'dark', bg: { mode: 'off' }, weather: false, footprint: false } }));
   const page = await context.newPage();
   page.on('pageerror', e => errors.push(e.message));
@@ -93,7 +83,7 @@ try {
   checks.push('light theme and narrower desktop keep order control in bounds');
   assert.deepEqual(errors, []);
 } finally {
-  await context.close();
+  await close();
   writeFileSync(join(out, 'results.json'), JSON.stringify({ checks, requests, errors }, null, 2));
 }
 console.log(JSON.stringify({ checks }));

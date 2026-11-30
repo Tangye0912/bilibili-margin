@@ -1,25 +1,16 @@
 // Passport responses are mocked. No real account is authorized by this test.
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/app-auth-feedback');
-mkdirSync(out, { recursive: true });
+const out = outDir('tests/artifacts/app-auth-feedback');
 const results = [], errors = [];
 let mode = 'error', qrCount = 0, polls = [], releaseFirst;
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-auth-feedback-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, viewport: { width: 1440, height: 1000 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
+const { ctx: context, worker, close } = await launchExtension({ name: 'auth-feedback' });
 const json = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json',
   headers: { 'access-control-allow-origin': route.request().headers().origin || 'https://www.bilibili.com' }, body: JSON.stringify(body) });
 try {
-  await installMocks(context);
   await context.route('**/qrcode/auth_code', route => {
     qrCount++;
     return json(route, { code: 0, data: { url: `https://passport.bilibili.com/mock-qr/${qrCount}`, auth_code: `a${qrCount}` } });
@@ -36,7 +27,6 @@ try {
     return json(route, responseMode === 'error' ? { code: -400, message: '模拟授权失败，请稍后重试' }
       : { code: responseMode === 'expired' ? 86038 : 86039, message: '' });
   });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': { intro: false, weather: false, footprint: false, bg: { mode: 'off' } } }));
   for (mode of ['error', 'network', 'expired', 'hold']) {
     const page = await context.newPage();
@@ -86,6 +76,6 @@ try {
   }
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2));
-  await context.close();
+  await close();
 }
 if (results.some(result => !result.ok) || errors.length) process.exitCode = 1;

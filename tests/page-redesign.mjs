@@ -1,21 +1,11 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { resolve, join } from 'node:path';
-import { installMocks } from './mocks.mjs';
-const ext = resolve(process.env.SMOKE_EXT || 'dist'), out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/page-redesign');
-mkdirSync(out, { recursive: true });
-const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-pages-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, viewport: { width: 1440, height: 1000 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
+const out = outDir('tests/artifacts/page-redesign');
 const results = [], errors = [];
+const { ctx, worker, seed, close } = await launchExtension({ name: 'pages' });
 try {
-  await installMocks(ctx);
-  const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
-  const seed = patch => worker.evaluate(async patch => { const saved = (await chrome.storage.local.get('margin:settings'))['margin:settings']; await chrome.storage.local.set({ 'margin:settings': { ...saved, ...patch } }); }, patch);
   await seed({ intro: false, theme: 'dark', bg: { mode: 'off' }, footprint: false, weather: false });
   const page = await ctx.newPage(); page.on('pageerror', e => errors.push(e.message));
   const routes = [
@@ -63,5 +53,5 @@ try {
   await page.locator('#margin-root .app.home').waitFor();
   results.push('settings and extension popup can independently disable and restore pages');
   assert.deepEqual(errors, []);
-} finally { writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2)); await ctx.close(); }
+} finally { writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2)); await close(); }
 console.log(JSON.stringify(results));

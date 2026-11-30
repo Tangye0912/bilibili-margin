@@ -1,25 +1,18 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/dynamic-replies');
-mkdirSync(out, { recursive: true });
-const extension = resolve(process.env.SMOKE_EXT || 'dist'), results = [], errors = [], calls = [];
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-dynamic-replies-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, args: ['--headless=new', '--no-sandbox', `--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
-  viewport: { width: 1440, height: 900 }, locale: 'zh-CN',
-});
+const out = outDir('tests/artifacts/dynamic-replies');
+const results = [], errors = [], calls = [];
 const rootId = '900001234567890123';
 const reply = (i, root = false) => ({ rpid: Number(rootId) + i, rpid_str: root ? rootId : `9100012345678901${String(i).padStart(2, '0')}`,
   member: { mid: i + 1, uname: root ? '根评论作者' : `回复作者 ${i}`, avatar: `https://i0.hdslb.com/face-${i}.jpg` }, rcount: root ? 12 : 0,
   content: { message: root ? '可以展开的评论' : `楼中楼 ${i}[开心]`, emote: { '[开心]': { url: 'https://i0.hdslb.com/happy.gif' } } } });
 let fail = false, delay = 0;
-try {
-  await installMocks(context, async url => {
+const { ctx: context, worker, close } = await launchExtension({
+  name: 'dynamic-replies', args: ['--headless=new', '--no-sandbox'], viewport: { width: 1440, height: 900 }, locale: 'zh-CN',
+  override: async url => {
     if (url.includes('/x/v2/reply/reply?')) {
       const query = new URL(url).searchParams, pn = Number(query.get('pn'));
       calls.push(Object.fromEntries(query));
@@ -29,8 +22,9 @@ try {
     }
     if (url.includes('/x/v2/reply?')) return { code: 0, data: { replies: [reply(0, true)], page: { count: 1 } } };
     return null;
-  });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  },
+});
+try {
   const page = await context.newPage(); page.setDefaultTimeout(6000);
   page.on('pageerror', error => errors.push(error.message));
   const passed = name => { results.push(name); console.log(`PASS ${name}`); };
@@ -97,4 +91,4 @@ try {
     passed(`${entry} ${theme} cached panels preserve replies and delayed responses respect collapsed state`);
   }
   assert.deepEqual(errors, []);
-} finally { writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors, calls }, null, 2)); await context.close(); }
+} finally { writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors, calls }, null, 2)); await close(); }

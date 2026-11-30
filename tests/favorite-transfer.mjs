@@ -1,22 +1,19 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { resolve, join } from 'node:path';
-import { apiBody, installMocks } from './mocks.mjs';
-const out=resolve(process.env.SMOKE_OUT||'delivery/issues-181-184/favorite-transfer');mkdirSync(out,{recursive:true});
-const ext=resolve(process.env.SMOKE_EXT||'dist'),checks=[],posts=[];let fail=false,release;
-const context=await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(),'margin-transfer-')),{channel:'chromium',headless:true,viewport:{width:1440,height:1000},args:[`--disable-extensions-except=${ext}`,`--load-extension=${ext}`]});
-try{
- await installMocks(context,url=>{
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { apiBody } from './mocks.mjs';
+import { launchExtension, outDir } from './harness.mjs';
+const out=outDir('delivery/issues-181-184/favorite-transfer');
+const checks=[],posts=[];let fail=false,release;
+const {ctx:context,worker,close}=await launchExtension({name:'transfer',override:url=>{
   if(url.includes('fav/resource/list')){const data=apiBody(url);data.data.medias.forEach((v,i)=>v.id=1000+i);return data;}
- });
+}});
+try{
  await context.route('**/x/v3/fav/resource/{move,copy}',async r=>{
   posts.push({url:r.request().url(),body:Object.fromEntries(new URLSearchParams(r.request().postData()))});
   if(release!==undefined)await new Promise(resolve=>release=resolve);
   await r.fulfill({json:fail?{code:-400,message:'目标收藏夹不可用'}:{code:0},headers:{'access-control-allow-origin':'https://www.bilibili.com','access-control-allow-credentials':'true'}});
  });
- const worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker');
  await worker.evaluate(()=>chrome.storage.local.set({'margin:settings':{intro:false,theme:'dark',bg:{mode:'off'},favDirect:true}}));
  const page=await context.newPage();await page.goto('https://www.bilibili.com/');await page.locator('#margin-root .top').waitFor();
  await page.evaluate(()=>dispatchEvent(new Event('margin:open-fav',{cancelable:true})));
@@ -50,5 +47,5 @@ try{
  const columns=await page.locator('.home-grid').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length);
  assert.equal(columns,4);checks.push('184 existing settings persist hidden metadata and four larger cards per row');
  await page.screenshot({path:join(out,'minimal-home.png')});
-}finally{await context.close();writeFileSync(join(out,'report.json'),JSON.stringify({checks,posts},null,2));}
+}finally{await close();writeFileSync(join(out,'report.json'),JSON.stringify({checks,posts},null,2));}
 console.log(JSON.stringify({checks}));

@@ -1,31 +1,21 @@
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { apiBody, installMocks } from './mocks.mjs';
+import { apiBody } from './mocks.mjs';
+import { launchExtension, outDir } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/reported-issues');
+const out = outDir('tests/artifacts/reported-issues');
 const baseline = process.env.ISSUES_BASELINE === '1';
-mkdirSync(out, { recursive: true });
 const results = [], errors = [];
 let override;
-const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-issues-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, args: ['--headless=new', '--no-sandbox', `--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-  viewport: { width: 1920, height: 1000 }, locale: 'zh-CN',
+const { ctx, worker: sw, seed, close } = await launchExtension({
+  name: 'issues', args: ['--headless=new', '--no-sandbox'], viewport: { width: 1920, height: 1000 }, locale: 'zh-CN',
+  override: u => override?.(u),
 });
 try {
-  await installMocks(ctx, u => override?.(u));
   await ctx.addInitScript(() => sessionStorage.setItem('margin:intro-played', '1'));
-  const sw = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
   const page = ctx.pages()[0];
   page.on('pageerror', e => errors.push(e.message));
-  const seed = patch => sw.evaluate(async p => {
-    const s = (await chrome.storage.local.get('margin:settings'))['margin:settings'] || {};
-    await chrome.storage.local.set({ 'margin:settings': { ...s, ...p } });
-  }, patch);
   await seed({ intro: false, weather: false, footprint: true, wide: false, autoWeb: false, theme: 'dark' });
   const check = async (name, run) => {
     if (process.env.ISSUES_ONLY && !name.startsWith(process.env.ISSUES_ONLY)) return;
@@ -831,6 +821,6 @@ try {
   assert.deepEqual(errors, []);
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2));
-  await ctx.close();
+  await close();
 }
 if (!baseline && results.some(r => !r.ok)) process.exitCode = 1;

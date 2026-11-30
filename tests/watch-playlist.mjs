@@ -1,13 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { chromium } from 'playwright';
-import { installMocks } from './mocks.mjs';
+import { launchExtension, outDir } from './harness.mjs';
 
 const extension = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/watch-playlist');
-mkdirSync(out, { recursive: true });
+const out = outDir('tests/artifacts/watch-playlist');
 const results = [], errors = [];
 // Two extreme cuts in the mock player and its wallpaper. Read the composited
 // pixels, not the panel's CSS: a child may be transparent over a solid parent.
@@ -75,19 +72,16 @@ const fixture = list => {
     };
   </script></body></html>`;
 };
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-playlist-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, args: ['--headless=new', '--no-sandbox', `--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
-  viewport: { width: 1440, height: 900 }, locale: 'zh-CN',
+const { ctx: context, worker, close } = await launchExtension({
+  name: 'playlist', args: ['--headless=new', '--no-sandbox'], viewport: { width: 1440, height: 900 }, locale: 'zh-CN',
+  override: url => url.startsWith('https://s.search.bilibili.com/main/suggest?')
+    ? { code: 0, result: { tag: [{ value: '摄影入门', name: '<em>摄影</em>入门' }] } } : null,
 });
 try {
-  await installMocks(context, url => url.startsWith('https://s.search.bilibili.com/main/suggest?')
-    ? { code: 0, result: { tag: [{ value: '摄影入门', name: '<em>摄影</em>入门' }] } } : null);
   await context.route('https://www.bilibili.com/**', route => {
     if (route.request().resourceType() !== 'document') return route.fallback();
     return route.fulfill({ contentType: 'text/html; charset=utf-8', body: fixture(new URL(route.request().url()).pathname.startsWith('/list/')) });
   });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': { intro: false, theme: 'dark', wide: false, autoWeb: false, bg: { mode: 'off' } } }));
   for (const [name, path] of [['video', '/video/BV14W4B6sET9/'], ['watchlater', '/list/watchlater?bvid=BV14W4B6sET9'], ['favorite-list', '/list/ml123?bvid=BV14W4B6sET9']]) {
     const page = await context.newPage();
@@ -184,6 +178,6 @@ try {
     results.push({ name: `sidebar-${theme}-${glass}`, ok: stable, sidebar });
     console.log(`${stable ? 'PASS' : 'FAIL'} sidebar-${theme}-${glass} ${JSON.stringify(sidebar)}`);
   }
-} finally { await context.close(); }
+} finally { await close(); }
 writeFileSync(join(out, 'results.json'), JSON.stringify({ extension, results, errors }, null, 2));
 assert(results.every(result => result.ok) && errors.length === 0, 'watch/list regression failed');

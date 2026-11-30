@@ -7,6 +7,7 @@
  * 全部在本机算：历史只从 B 站自己的观看历史接口读（6 小时缓存一次），负反馈存在 chrome.storage.local。
  */
 import type { Video } from './api/feed';
+import { parseClock, parseCount } from '../shared/parse';
 import { historyList, type Cursor } from './api/history';
 import { followFeed } from './api/dyn';
 
@@ -60,15 +61,13 @@ function getTaste(): Promise<Taste> {
   return taste;
 }
 
-const parseCount = (s: string) => { const m = /([\d.]+)\s*(万|亿)?/.exec(s || ''); return m ? Math.round(parseFloat(m[1]) * (m[2] === '亿' ? 1e8 : m[2] === '万' ? 1e4 : 1)) : 0; };
-const parseDur = (s: string) => (s || '').split(':').reduce((a, x) => a * 60 + (Number(x) || 0), 0);
 
 /** 关注的人 48 小时内的视频动态，一次会话取一页，分批混进推荐 */
 function loadFresh(): Promise<void> {
   freshP ??= followFeed('video', '').then((r) => {
     const cut = Date.now() / 1000 - 48 * 3600;
     fresh = r.list.filter((d) => d.video?.bvid && d.ts >= cut).map((d) => ({
-      bvid: d.video!.bvid, cid: 0, title: d.video!.title, cover: d.video!.cover, duration: parseDur(d.video!.dur),
+      bvid: d.video!.bvid, cid: 0, title: d.video!.title, cover: d.video!.cover, duration: parseClock(d.video!.dur),
       author: d.author, mid: d.mid, face: d.face, views: parseCount(d.video!.play), danmaku: 0, pubdate: d.ts, reason: '关注 · 新稿',
     }));
   }).catch(() => { fresh = []; });

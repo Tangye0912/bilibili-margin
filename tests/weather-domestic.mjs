@@ -1,30 +1,26 @@
 // Default: deterministic mocked APIs. WEATHER_LIVE=1: only NMC requests use the real network.
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { resolve, join } from 'node:path';
-import { installMocks } from './mocks.mjs';
-const live=process.env.WEATHER_LIVE==='1',out=resolve(process.env.SMOKE_OUT||`delivery/weather-connectivity/${live?'live':'mocked'}`);mkdirSync(out,{recursive:true});
-const ext=resolve(process.env.SMOKE_EXT||'dist'),checks=[],requests=[],responses=[],errors=[];let failing=false;
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
+const live=process.env.WEATHER_LIVE==='1',checks=[],requests=[],responses=[],errors=[];let failing=false;
+const out=outDir(`delivery/weather-connectivity/${live?'live':'mocked'}`);
 const date=new Date(Date.now()+8*3600e3).toISOString().slice(0,10);
 const observed=new Date(Date.now()+8*3600e3-15*60e3).toISOString().slice(0,16).replace('T',' ');
 const forecast={code:0,data:{real:{station:{code:'sdnjf',province:'广东省',city:'珠海'},publish_time:observed,weather:{temperature:22,feelst:24.6,info:'晴'},wind:{speed:1.3}},predict:{detail:Array.from({length:3},(_,i)=>({date:new Date(Date.parse(date+'T00:00:00Z')+(i+1)*86400e3).toISOString().slice(0,10),day:{weather:{temperature:'25',info:'晴'}},night:{weather:{temperature:'22',info:'晴'}}}))}}};
-const context=await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(),'margin-weather-domestic-')),{channel:'chromium',headless:true,viewport:{width:1600,height:1000},args:[`--disable-extensions-except=${ext}`,`--load-extension=${ext}`]});
+const {ctx:context,worker,close}=await launchExtension({name:'weather-domestic',viewport:{width:1600,height:1000},override:url=>{
+ const u=new URL(url);
+ if(u.hostname!=='www.nmc.cn')return;
+ if(u.pathname==='/rest/province')return[{code:'AGD',name:'广东省'}];
+ if(u.pathname==='/rest/province/AGD')return[{code:'sdnjf',province:'广东省',city:'珠海'}];
+ if(u.pathname==='/rest/weather')return forecast;
+}});
 try{
- await installMocks(context,url=>{
-  const u=new URL(url);
-  if(u.hostname!=='www.nmc.cn')return;
-  if(u.pathname==='/rest/province')return[{code:'AGD',name:'广东省'}];
-  if(u.pathname==='/rest/province/AGD')return[{code:'sdnjf',province:'广东省',city:'珠海'}];
-  if(u.pathname==='/rest/weather')return forecast;
- });
  if(live)await context.route('https://www.nmc.cn/**',r=>r.continue());
  else await context.route('https://www.nmc.cn/rest/weather?*',r=>r.fulfill({json:failing?{code:-500}:forecast,headers:{'access-control-allow-origin':'*'}}));
  await context.route('https://api.open-meteo.com/**',r=>r.abort('timedout'));
  context.on('request',r=>{if(/nmc\.cn|api\.open-meteo/.test(r.url()))requests.push(r.url());});
  context.on('response',async r=>{if(r.url().includes('www.nmc.cn/rest/weather?'))try{const body=await r.json();responses.push({url:r.url(),status:r.status(),city:body.data?.real?.station?.city,temperature:body.data?.real?.weather?.temperature,published:body.data?.real?.publish_time});}catch{}});
- const worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker');
  await worker.evaluate(()=>chrome.storage.local.set({'margin:settings':{intro:false,theme:'dark',weather:true,footprint:false,privacyExternal:true,bg:{mode:'off'}},'margin:weather-location-v2':{revision:1,loc:{name:'珠海市',lat:22.2716,lon:113.5769,region:'广东省 · 中国',manual:true,at:Date.now()}}}));
  const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));const started=Date.now();
  await page.goto('https://www.bilibili.com/');await page.locator('.wx-source').getByText('中央气象台',{exact:true}).waitFor({timeout:20000});
@@ -61,4 +57,4 @@ try{
  }
  assert.deepEqual(errors,[]);writeFileSync(join(out,'report.json'),JSON.stringify({checks,errors,live,freshMs,temp,cached,requests,responses},null,2));
  console.log(JSON.stringify({checks,live,freshMs,temp,responses}));
-}finally{await context.close();writeFileSync(join(out,'network.json'),JSON.stringify({checks,requests,responses,errors},null,2));}
+}finally{await close();writeFileSync(join(out,'network.json'),JSON.stringify({checks,requests,responses,errors},null,2));}

@@ -1,28 +1,21 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { resolve, join } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist'), out = resolve(process.env.SMOKE_OUT || 'delivery/issues-0.6.41');
-mkdirSync(out, { recursive: true });
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-next-')), {
-  channel: 'chromium', headless: true, viewport: { width: 1440, height: 1000 }, args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
+const out = outDir('delivery/issues-0.6.41');
 const results = [], errors = []; let posts = 0, rejectPost = false; const releases = [];
 const check = async (name, run) => { try { await run(); results.push({ name, passed: true }); } catch (e) { results.push({ name, passed: false, error: e.message }); } console.log(JSON.stringify(results.at(-1))); };
 const reply = n => ({ rpid_str: String(n), member: { mid: n, uname: `读者 ${n}` }, content: { message: `回复 ${n}` } });
+const { ctx: context, worker, close } = await launchExtension({ name: 'next', override: async address => {
+  const url = new URL(address), path = url.pathname;
+  if (path.endsWith('/index/top/feed/rcmd')) return { code: 0, data: { item: ['128', '0', 36, '1.2万', 'unknown'].map((danmaku, i) => ({ goto: 'av', bvid: `BV1count0000${i}`, title: `弹幕计数测试 ${i}`, duration: 20, pic: '', owner: { mid: 2, name: '计数测试作者' }, stat: { view: 100, danmaku } })) } };
+  if (path.endsWith('/feed/all')) return { code: 0, data: { items: [{ id_str: '8101', type: 'DYNAMIC_TYPE_WORD', basic: { comment_type: 17, comment_id_str: '8101' }, modules: { module_author: { mid: 2, name: '慢请求测试作者', pub_ts: 1 }, module_dynamic: { desc: { text: '慢响应下评论测试' } }, module_stat: { comment: { count: 16 }, like: { count: 0 }, forward: { count: 0 } } } }], has_more: false } };
+  if (path === '/x/v2/reply') { const pn = Number(url.searchParams.get('pn')); return { code: 0, data: { replies: Array.from({ length: 8 }, (_, i) => reply((pn - 1) * 8 + i + 1)), page: { count: 16, size: 8 } } }; }
+  if (path === '/x/v2/reply/add') { posts++; await new Promise(resolve => releases.push(resolve)); return rejectPost ? { code: -400, message: '模拟拒绝发布' } : { code: 0, data: {} }; }
+} });
 try {
-  await installMocks(context, async address => {
-    const url = new URL(address), path = url.pathname;
-    if (path.endsWith('/index/top/feed/rcmd')) return { code: 0, data: { item: ['128', '0', 36, '1.2万', 'unknown'].map((danmaku, i) => ({ goto: 'av', bvid: `BV1count0000${i}`, title: `弹幕计数测试 ${i}`, duration: 20, pic: '', owner: { mid: 2, name: '计数测试作者' }, stat: { view: 100, danmaku } })) } };
-    if (path.endsWith('/feed/all')) return { code: 0, data: { items: [{ id_str: '8101', type: 'DYNAMIC_TYPE_WORD', basic: { comment_type: 17, comment_id_str: '8101' }, modules: { module_author: { mid: 2, name: '慢请求测试作者', pub_ts: 1 }, module_dynamic: { desc: { text: '慢响应下评论测试' } }, module_stat: { comment: { count: 16 }, like: { count: 0 }, forward: { count: 0 } } } }], has_more: false } };
-    if (path === '/x/v2/reply') { const pn = Number(url.searchParams.get('pn')); return { code: 0, data: { replies: Array.from({ length: 8 }, (_, i) => reply((pn - 1) * 8 + i + 1)), page: { count: 16, size: 8 } } }; }
-    if (path === '/x/v2/reply/add') { posts++; await new Promise(resolve => releases.push(resolve)); return rejectPost ? { code: -400, message: '模拟拒绝发布' } : { code: 0, data: {} }; }
-  });
   await context.route('https://live.bilibili.com/3', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><html><body><div class="live-room-app"><div class="app-content" style="min-height:1600px"><main id="sections-vm"><div id="player-ctnr" style="width:800px;height:450px">原生播放器</div></main></div></div></body></html>' }));
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const seed = patch => worker.evaluate(async patch => { const saved = (await chrome.storage.local.get('margin:settings'))['margin:settings']; await chrome.storage.local.set({ 'margin:settings': { ...saved, intro: false, weather: false, footprint: false, bg: { mode: 'off' }, ...patch } }); }, patch);
   await seed({ theme: 'dark' });
   const page = await context.newPage(); page.on('pageerror', e => errors.push(e.message)); page.setDefaultTimeout(6000);
@@ -109,6 +102,6 @@ try {
 } finally {
   releases.splice(0).forEach(resolve => resolve());
   writeFileSync(join(out, 'report.json'), JSON.stringify({ results, errors, posts, scope: 'Built extension in isolated Chromium with synthetic posts and mocked HTTP; no real comments published.' }, null, 2));
-  await context.close();
+  await close();
 }
 if (results.some(result => !result.passed)) process.exitCode = 1;

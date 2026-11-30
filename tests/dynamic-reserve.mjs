@@ -1,13 +1,9 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const extension = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/dynamic-reserve');
-mkdirSync(out, { recursive: true });
+const out = outDir('tests/artifacts/dynamic-reserve');
 const results = [], requests = [], errors = [];
 let fail = false;
 const reservation = (rid, patch = {}) => ({ rid, title: '周末直播预约', state: 0, reserve_total: 42,
@@ -21,20 +17,17 @@ const dynamic = (id, reserve) => ({ id_str: id, type: 'DYNAMIC_TYPE_WORD',
   } });
 const original = dynamic('900001234567890123', reservation('800001234567890123'));
 const repost = { ...dynamic('900001234567890124'), orig: dynamic('900001234567890125', reservation('800001234567890125')) };
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-reserve-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, args: ['--headless=new', '--no-sandbox', `--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+const { ctx: context, worker, close } = await launchExtension({ name: 'reserve', args: ['--headless=new', '--no-sandbox'],
   viewport: { width: 1440, height: 900 }, locale: 'zh-CN',
-});
-try {
-  await installMocks(context, url => url.includes('/web-dynamic/v1/feed/') ? { code: 0, data: {
+  override: url => url.includes('/web-dynamic/v1/feed/') ? { code: 0, data: {
     items: [original, repost,
       dynamic('9003', reservation('8003', { state: 1 })),
       dynamic('9004', reservation('8004', { title: '已结束', button: { type: 2, status: 2, check: { text: '已结束', disable: 1, toast: '预约已结束' } } })),
       dynamic('9005', reservation('8005', { title: '正在直播', button: { type: 1, jump_style: { text: '去直播间' } } })),
       dynamic('9006', reservation('8006', { state: -1 })),
     ], has_more: false, offset: '',
-  } } : null);
+  } } : null });
+try {
   await context.addCookies([{ name: 'bili_jct', value: 'reserve-test-token', domain: '.bilibili.com', path: '/' }]);
   await context.route('**/x/dynamic/feed/reserve/click?*', async route => {
     assert.equal(new URL(route.request().url()).searchParams.get('csrf'), 'reserve-test-token');
@@ -48,7 +41,6 @@ try {
       final_btn_status: status, desc_update: `${status === 2 ? 43 : 42}人预约`, reserve_update: status === 2 ? 43 : 42,
     } }) });
   });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const page = await context.newPage(); page.setDefaultTimeout(6000);
   page.on('pageerror', error => errors.push(error.message));
   for (const [entry, url] of [['feed', 'https://t.bilibili.com/'], ['space', 'https://space.bilibili.com/2/dynamic']]) {
@@ -102,5 +94,5 @@ try {
   }
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify({ results, requests, errors }, null, 2));
-  await context.close();
+  await close();
 }

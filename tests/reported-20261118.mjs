@@ -1,39 +1,30 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { resolve, join } from 'node:path';
-import { apiBody, installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { apiBody } from './mocks.mjs';
+import { launchExtension, outDir } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/reported-20261118');
-mkdirSync(out, { recursive: true });
+const out = outDir('tests/artifacts/reported-20261118');
 const checks = [], snapshots = [];
 const selected = process.env.ISSUE_CASE;
 for (const app of [true, false]) {
-  const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-issues-181-')), {
-    ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-    headless: true, viewport: { width: 1440, height: 1000 },
-    args: [...(app ? ['--app=data:text/html,margin-regression'] : []), `--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-  });
+  let privateSpace = false, completeReads = 0, releaseReads = 0, releaseStatus = 200;
+  const folderReads = [];
+  const { ctx: context, worker, close } = await launchExtension({ name: 'issues-181', args: app ? ['--app=data:text/html,margin-regression'] : [], override: address => {
+    const u = new URL(address);
+    if (privateSpace && u.pathname.includes('/fav/folder/created/')) folderReads.push(address);
+    if (privateSpace && u.pathname.includes('/fav/folder/created/list-all')) {
+      completeReads++;
+      return { code: 0, data: { list: Array.from({ length: 23 }, (_, i) => ({ id: 500 + i, title: `自己的收藏 ${i + 1}`, media_count: 1, ...(i === 0 ? { attr: 3 } : {}) })) } };
+    }
+    if (privateSpace && u.pathname.includes('/fav/folder/created/list')) return { code: 0, data: null };
+    if (address.includes('/feed/rcmd')) {
+      const body = apiBody(address);
+      for (const item of body.data.item) item.track_id = 'test-negative-feedback';
+      return body;
+    }
+  } });
   try {
-    let privateSpace = false, completeReads = 0, releaseReads = 0, releaseStatus = 200;
-    const folderReads = [];
-    await installMocks(context, address => {
-      const u = new URL(address);
-      if (privateSpace && u.pathname.includes('/fav/folder/created/')) folderReads.push(address);
-      if (privateSpace && u.pathname.includes('/fav/folder/created/list-all')) {
-        completeReads++;
-        return { code: 0, data: { list: Array.from({ length: 23 }, (_, i) => ({ id: 500 + i, title: `自己的收藏 ${i + 1}`, media_count: 1, ...(i === 0 ? { attr: 3 } : {}) })) } };
-      }
-      if (privateSpace && u.pathname.includes('/fav/folder/created/list')) return { code: 0, data: null };
-      if (address.includes('/feed/rcmd')) {
-        const body = apiBody(address);
-        for (const item of body.data.item) item.track_id = 'test-negative-feedback';
-        return body;
-      }
-    });
-    const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
     await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': { intro: false, theme: 'dark', bg: { mode: 'off' }, hoverPreview: false, weather: false, footprint: false } }));
     const page = context.pages()[0] || await context.newPage();
     page.on('dialog', dialog => dialog.accept());
@@ -160,7 +151,7 @@ for (const app of [true, false]) {
       checks.push('234 manual rate limit opens an extension page; denial preserves cache');
       checks.push('204 settings check respects privacy, bypasses cache, prevents duplicate requests and keeps cached results on failure');
     }
-  } finally { await context.close(); }
+  } finally { await close(); }
 }
 writeFileSync(join(out, 'results.json'), JSON.stringify({ checks, snapshots }, null, 2));
 console.log(JSON.stringify({ checks, snapshots }));

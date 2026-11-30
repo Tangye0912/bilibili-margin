@@ -1,26 +1,19 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { launchExtension, outDir } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist'), out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/music-mode');
-mkdirSync(out, { recursive: true });
+const ext = resolve(process.env.SMOKE_EXT || 'dist'), out = outDir('tests/artifacts/music-mode');
 const sr = 16000, samples = sr * 70, wav = Buffer.alloc(44 + samples * 2);
 wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16);
 wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(sr, 24); wav.writeUInt32LE(sr * 2, 28);
 wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(samples * 2, 40);
 for (let i = 0; i < samples; i++) wav.writeInt16LE(Math.round(Math.sin(i * 2 * Math.PI * 330 / sr) * 4000), 44 + i * 2);
 const chunk = readdirSync(join(ext, 'pages')).find(name => name.endsWith('.js') && readFileSync(join(ext, 'pages', name), 'utf8').includes('margin-music'));
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-listen-install-')), {
-  channel: 'chromium', headless: true, viewport: { width: 1440, height: 900 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
+const { ctx: context, worker, close } = await launchExtension({ name: 'listen-install', viewport: { width: 1440, height: 900 } });
 const results = [], errors = [], requests = [];
 try {
   context.on('request', r => requests.push(r.url()));
-  await installMocks(context);
   await context.route('https://www.bilibili.com/tone.wav', route => {
     const range = route.request().headers().range?.match(/bytes=(\d+)-(\d*)/), start = Number(range?.[1] || 0), end = range?.[2] ? Math.min(Number(range[2]), wav.length - 1) : wav.length - 1;
     return route.fulfill({ status: range ? 206 : 200, contentType: 'audio/wav', headers: { 'accept-ranges': 'bytes', ...(range ? { 'content-range': `bytes ${start}-${end}/${wav.length}` } : {}) }, body: wav.subarray(start, end + 1) });
@@ -29,7 +22,6 @@ try {
     <div class="video-container-v1"><div class="left-container"><h1 class="video-title">当前作品 · 双视图安装回归</h1><p class="up-name">测试作者</p>
     <div class="bpx-player-container" data-screen="normal"><div class="bpx-player-video-wrap"><video id="native-video" src="/tone.wav" controls></video></div><div class="bpx-player-row-dm-wrap"><span class="bili-danmaku-x-dm">保留原生弹幕</span></div></div></div></div>
     <button id="native-play">原生播放</button><script>window.nativeVideo=document.querySelector('video');window.nativeFrame=document.querySelector('.bpx-player-container');window.nativeParent=nativeFrame.parentElement;window.nativeDM=document.querySelector('.bpx-player-row-dm-wrap');document.querySelector('#native-play').onclick=()=>nativeVideo.play();</script></body></html>` }));
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': { intro: false, theme: 'dark', bg: { mode: 'fixed', shader: 'ice', intensity: .8 }, weather: false, footprint: false, wide: false, autoWeb: false } }));
   const page = await context.newPage(); page.setDefaultTimeout(6000); page.on('pageerror', error => errors.push(error.message));
   await page.goto('https://www.bilibili.com/video/BV1mock00001/');
@@ -220,5 +212,5 @@ try {
   console.log(`PASS ${results.length} installed listening-mode groups`);
 } finally {
   writeFileSync(join(out, 'report.json'), JSON.stringify({ results, errors, scope: 'Actual built/installed extension with offline native-media fixtures and a generated test tone; no account actions.' }, null, 2));
-  await context.close();
+  await close();
 }

@@ -1,30 +1,23 @@
 import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { resolve, join } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist'), out = resolve(process.env.SMOKE_OUT || 'delivery/dynamic-inline-reply');
-mkdirSync(out, { recursive: true });
+const out = outDir('delivery/dynamic-inline-reply');
 const root = '90071992547409931', child = '90071992547409932';
 const row = (id, name, text, count = 0) => ({ rpid_str: id, member: { mid: 2, uname: name }, content: { message: text }, rcount: count });
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-inline-reply-')), {
-  channel: 'chromium', headless: true, viewport: { width: 1200, height: 1000 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
-const results = [], errors = [], posts = [], reactions = [];
-let release, reject = false;
-try {
-  await installMocks(context, raw => {
+const { ctx: context, worker, close } = await launchExtension({ name: 'inline-reply', viewport: { width: 1200, height: 1000 }, override: raw => {
     const p = new URL(raw).pathname;
     if (p === '/x/emote/user/panel/web') return {code:0,data:{packages:[{id:1,text:'默认',emote:[{text:'[支持]',url:'//i0.hdslb.com/ok.png',flags:{unlocked:0}}]}]}};
     if (p === '/x/relation/followings/search') return {code:0,data:{list:[{mid:710,uname:'测试关注',face:''}]}};
     if (p.endsWith('/feed/all')) return { code: 0, data: { items: [{ id_str: '8101', type: 'DYNAMIC_TYPE_WORD', basic: { comment_type: 17, comment_id_str: '8101' }, modules: { module_author: { mid: 1, name: '动态作者', pub_ts: 1 }, module_dynamic: { desc: { text: '内联回复测试' } }, module_stat: { comment: { count: 2 }, like: { count: 0 }, forward: { count: 0 } } } }], has_more: false } };
     if (p === '/x/v2/reply') return { code: 0, data: { replies: [row(root, '主评论作者', '主评论正文', 1), row('90071992547409939', '暂无回复作者', '零回复主评论')], page: { count: 2, size: 8 } } };
     if (p === '/x/v2/reply/reply') return { code: 0, data: { replies: [{ ...row(child, '楼中楼作者', '楼中楼正文'), action: 1, like: 2 }], page: { count: 1, size: 10 } } };
-  });
+} });
+const results = [], errors = [], posts = [], reactions = [];
+let release, reject = false;
+try {
   let acceptLike, notifyLike;
   const likeStarted = () => new Promise(resolve => { notifyLike = resolve; });
   await context.route('**/x/v2/reply/action', async route => {
@@ -39,7 +32,6 @@ try {
     await new Promise(resolve => { release = resolve; submissions.emit('received'); });
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify(reject ? { code: -400, message: '模拟发送失败' } : { code: 0, data: { reply: row(`9007199254740994${posts.length}`, '我', form.message) } }) });
   });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': { intro: false, weather: false, footprint: false, theme: 'dark', bg: { mode: 'off' } } }));
   const page = await context.newPage(); page.on('pageerror', e => errors.push(e.message)); page.setDefaultTimeout(5000);
   await page.goto('https://t.bilibili.com/');
@@ -140,6 +132,6 @@ try {
   assert.deepEqual(errors, []);
 } finally {
   writeFileSync(join(out, 'report.json'), JSON.stringify({ results, errors, posts, scope: 'Isolated built extension with mocked HTTP; no real comments posted.' }, null, 2));
-  await context.close();
+  await close();
 }
 console.log(`PASS ${results.length} inline reply groups`);

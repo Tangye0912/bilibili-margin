@@ -1,27 +1,22 @@
 // Exercise the source update handler in a real worker, then render the real extension UI.
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { build } from 'vite';
 import { join, resolve } from 'node:path';
-import { tmpdir } from 'node:os';
-import { installMocks } from './mocks.mjs';
+import { extDir, launchExtension, outDir } from './harness.mjs';
 
-const out=resolve('delivery/update-notice');mkdirSync(out,{recursive:true});
-const folder=resolve('dist');
+const out=outDir('delivery/update-notice');
+const folder=extDir();
 const manifest=JSON.parse(readFileSync(join(folder,'manifest.json'),'utf8'));
 const current=manifest.version,display=manifest.version_name;
 const section=readFileSync('CHANGELOG.md','utf8').split(/^## /m).find(s=>s.startsWith(`[v${display}]`));
 const notes=[...section.matchAll(/^- (.+)/gm)].map(m=>m[1].trim());
 const built=await build({configFile:false,publicDir:false,logLevel:'error',build:{write:false,minify:false,lib:{entry:'src/background/updates.ts',name:'updateProbe',formats:['iife']}}});
 const handler=(Array.isArray(built)?built[0]:built).output.find(x=>x.type==='chunk').code;
-const profile=mkdtempSync(join(tmpdir(),'margin-upgrade-'));
-const launch=()=>chromium.launchPersistentContext(profile,{channel:'chromium',headless:true,viewport:{width:1280,height:850},args:[`--disable-extensions-except=${folder}`,`--load-extension=${folder}`]});
-const workerOf=ctx=>ctx.serviceWorkers()[0]||ctx.waitForEvent('serviceworker');
 const results=[],errors=[];
-let ctx;
+let ctx, worker, close;
 try {
-  ctx=await launch();let worker=await workerOf(ctx);
+  ({ ctx, worker, close } = await launchExtension({ name: 'upgrade', viewport: { width: 1280, height: 850 } }));
   await worker.evaluate(current=>new Promise((resolve,reject)=>{
     const start=Date.now();const tick=async()=>{const v=await chrome.storage.local.get('margin:update-seen');if(v['margin:update-seen']===current)resolve(true);else if(Date.now()-start>5000)reject(Error('fresh-install marker missing'));else setTimeout(tick,30);};void tick();
   }),current);
@@ -30,7 +25,6 @@ try {
   await worker.evaluate(()=>chrome.storage.local.remove('margin:update-seen'));
   await worker.evaluate(handler);
   await worker.evaluate('updateProbe.recordVersionInstall("update", "0.60.24")');
-  await installMocks(ctx);
   await worker.evaluate(current=>new Promise((resolve,reject)=>{
     const start=Date.now();const tick=async()=>{const v=await chrome.storage.local.get('margin:update-pending');if(v['margin:update-pending']===current)resolve(true);else if(Date.now()-start>5000)reject(Error('real update event did not queue notes'));else setTimeout(tick,30);};void tick();
   }),current);
@@ -59,5 +53,5 @@ try {
   await page.screenshot({path:join(out,'narrow-light.png')});results.push('light-theme notes fit a narrow window');
   await dialog.getByRole('button',{name:'知道了',exact:true}).click();
   assert.equal(errors.length,0);results.push('no uncaught page errors');
-}finally{if(ctx)await ctx.close();writeFileSync(join(out,'report.json'),JSON.stringify({passed:results.length,results,errors,current,scope:'Real fresh installation and worker storage; update source handler invoked at its event-handler seam. Actual UI and cross-tab acknowledgement tested. Browser lifecycle reload dispatch and store update delivery are not tested.'},null,2));}
+}finally{if(close)await close();writeFileSync(join(out,'report.json'),JSON.stringify({passed:results.length,results,errors,current,scope:'Real fresh installation and worker storage; update source handler invoked at its event-handler seam. Actual UI and cross-tab acknowledgement tested. Browser lifecycle reload dispatch and store update delivery are not tested.'},null,2));}
 console.log(JSON.stringify({passed:results.length,errors}));

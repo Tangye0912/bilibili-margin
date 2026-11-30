@@ -1,22 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { chromium } from 'playwright';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const extension = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/triple-release');
-mkdirSync(out, { recursive: true });
+const out = outDir('tests/artifacts/triple-release');
 const results = [], errors = [];
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-triple-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, args: ['--headless=new', '--no-sandbox', `--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
-  viewport: { width: 1440, height: 900 }, locale: 'zh-CN',
+const { ctx: context, worker, close } = await launchExtension({
+  name: 'triple', args: ['--headless=new', '--no-sandbox'], viewport: { width: 1440, height: 900 }, locale: 'zh-CN',
 });
 try {
-  await installMocks(context);
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': { intro: false, theme: 'dark', bg: { mode: 'off' }, wide: false, autoWeb: false } }));
   for (const mode of ['click', 'hold-timeout', 'hold-success', 'effects-off', 'disable-hold', 'disable-wait', 'disable-burst']) {
     await worker.evaluate(async enabled => {
@@ -118,6 +110,6 @@ try {
   }
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2));
-  await context.close();
+  await close();
 }
 if (results.some(result => !result.ok) || errors.length) process.exitCode = 1;

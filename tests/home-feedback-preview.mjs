@@ -1,18 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { chromium } from 'playwright';
-import { installMocks } from './mocks.mjs';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/home-feedback');
-mkdirSync(out, { recursive: true });
-const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-home-feedback-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, viewport: { width: 1680, height: 920 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
+const out = outDir('tests/artifacts/home-feedback');
 
 const topics = [
   ['沿着山路，看见冰川', '山间记录', 'mountains'],
@@ -35,18 +26,18 @@ const upload = (i, late = false) => {
   };
 };
 const requests = [];
+const { ctx, worker, close } = await launchExtension({ name: 'home-feedback', viewport: { width: 1680, height: 920 }, override: address => {
+  const url = new URL(address);
+  if (!url.pathname.endsWith('/feed/all') || url.searchParams.get('type') !== 'video') return;
+  const offset = url.searchParams.get('offset');
+  requests.push(offset);
+  if (offset) return { code: 0, data: { items: [upload(36, true)], has_more: true, offset } };
+  const notUpload = { ...upload(90), type: 'DYNAMIC_TYPE_FORWARD' };
+  const ad = upload(91);
+  ad.modules.module_dynamic.major.archive.is_ad = true;
+  return { code: 0, data: { items: [notUpload, ad, ...Array.from({ length: 36 }, (_, i) => upload(i))], has_more: true, offset: 'next-follow-page' } };
+} });
 try {
-  await installMocks(ctx, address => {
-    const url = new URL(address);
-    if (!url.pathname.endsWith('/feed/all') || url.searchParams.get('type') !== 'video') return;
-    const offset = url.searchParams.get('offset');
-    requests.push(offset);
-    if (offset) return { code: 0, data: { items: [upload(36, true)], has_more: true, offset } };
-    const notUpload = { ...upload(90), type: 'DYNAMIC_TYPE_FORWARD' };
-    const ad = upload(91);
-    ad.modules.module_dynamic.major.archive.is_ad = true;
-    return { code: 0, data: { items: [notUpload, ad, ...Array.from({ length: 36 }, (_, i) => upload(i))], has_more: true, offset: 'next-follow-page' } };
-  });
   if (process.env.PREVIEW_COVERS) {
     await ctx.route('https://i0.hdslb.com/bfs/margin-preview/**', route => {
       const asset = /\/(mountains|coast|forest|dusk)\.webp/.exec(new URL(route.request().url()).pathname)?.[1];
@@ -54,7 +45,6 @@ try {
       return route.fulfill({ contentType: 'image/webp', body: readFileSync(join(process.env.PREVIEW_COVERS, asset + '.webp')) });
     });
   }
-  const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': {
     intro: false, theme: 'dark', weather: false, footprint: false, glass: 'liquid', cols: 4, bg: { mode: 'off' },
   } }));
@@ -169,5 +159,5 @@ try {
   assert.deepEqual(errors, []);
   console.log('PASS: following feed, cursor/cache, ranking, card layout, sticky threshold, compact return button and native popup styles');
 } finally {
-  await ctx.close();
+  await close();
 }

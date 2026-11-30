@@ -1,17 +1,9 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const extension = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/dynamic-hover-preview');
-mkdirSync(out, { recursive: true });
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-dynamic-preview-')), {
-  channel: 'chromium', headless: true, viewport: { width: 1440, height: 1000 },
-  args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
-});
+const out = outDir('tests/artifacts/dynamic-hover-preview');
 const results = [], errors = [], requests = [];
 let fail = false, delayed = false;
 const items = Array.from({ length: 5 }, (_, index) => ({
@@ -29,8 +21,9 @@ const items = Array.from({ length: 5 }, (_, index) => ({
     },
   },
 }));
-try {
-  await installMocks(context, async address => {
+const { ctx: context, worker, close } = await launchExtension({
+  name: 'dynamic-preview',
+  override: async address => {
     const url = new URL(address);
     if (url.pathname.endsWith('/feed/all')) return { code: 0, data: { items, has_more: false, offset: '' } };
     if (!url.pathname.endsWith('/web-dynamic/v1/detail')) return null;
@@ -39,8 +32,9 @@ try {
     if (delayed && id === '900004') await new Promise(resolve => setTimeout(resolve, 900));
     if (fail && id === '900005') return { code: -500, message: '测试失败' };
     return { code: 0, data: { item: items.find(item => item.id_str === id) } };
-  });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  },
+});
+try {
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': {
     intro: false, theme: 'dark', bg: { mode: 'off' }, weather: false, footprint: false,
   } }));
@@ -145,5 +139,5 @@ try {
   console.log(`PASS ${results.length} dynamic preview groups`);
 } finally {
   writeFileSync(join(out, 'report.json'), JSON.stringify({ results, errors, requests }, null, 2));
-  await context.close();
+  await close();
 }

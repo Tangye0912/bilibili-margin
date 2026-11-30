@@ -1,20 +1,15 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/channel-theme');
-mkdirSync(out, { recursive: true });
-const extension = resolve(process.env.SMOKE_EXT || 'dist'), results = [], errors = [];
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-channel-theme-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, args: ['--headless=new', '--no-sandbox', `--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+const out = outDir('tests/artifacts/channel-theme');
+const results = [], errors = [];
+const { ctx: context, worker, close } = await launchExtension({
+  name: 'channel-theme', args: ['--headless=new', '--no-sandbox'],
   viewport: { width: 1440, height: 900 }, locale: 'zh-CN',
 });
 try {
-  await installMocks(context);
   await context.route('https://www.bilibili.com/c/**', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><head><meta charset="utf-8"><style>
     body{margin:0}.feedchannel{background:var(--bg1)}.feedchannel-main{max-width:1200px;width:90%;margin:auto}
     .channel-name{font:600 28px system-ui}.channel-page__head{padding:20px 0}.channel-page__body{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px}
@@ -26,7 +21,6 @@ try {
       <div class="bili-video-card__cover"><a class="bili-cover-card" href="https://www.bilibili.com/video/BV14W4B6sET9/"><div class="bili-cover-card__thumbnail"><img src="https://i0.hdslb.com/bfs/test${i}.jpg"></div><div class="bili-cover-card__stats">01:30</div></a></div>
       <div class="bili-video-card__details"><div class="bili-video-card__title"><a href="https://www.bilibili.com/video/BV14W4B6sET9/">分区视频 ${i + 1}</a></div><div class="bili-video-card__subtitle"><a class="bili-video-card__author" href="https://space.bilibili.com/1">UP 主</a></div></div>
     </div></div></div>`).join('')}</div><div class="banner-carousel__footer"><div class="mask" style="background-color:rgb(154,140,137)"></div><a href="#carousel">原生轮播标题</a></div></div></main></div></div></body></html>` }));
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const page = await context.newPage(); page.on('pageerror', error => errors.push(error.message));
   for (const theme of ['light', 'dark']) {
     await worker.evaluate(theme => chrome.storage.local.set({ 'margin:settings': { intro: false, theme, bg: { mode: 'off' } } }), theme);
@@ -57,4 +51,4 @@ try {
   await page.waitForURL('**/video/BV14W4B6sET9/');
   await page.locator('html.margin-watch').waitFor();
   assert.deepEqual(errors, []);
-} finally { writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2)); await context.close(); }
+} finally { writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2)); await close(); }

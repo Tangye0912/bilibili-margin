@@ -1,34 +1,27 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks, apiBody } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { apiBody } from './mocks.mjs';
+import { extDir, launchExtension, outDir } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/interface-performance');
+const out = outDir('tests/artifacts/interface-performance');
+const ext = extDir();
 const rate = Number(process.env.PERF_CPU || 6);
-mkdirSync(out, { recursive: true });
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-interface-')), {
-  channel: 'chromium', headless: true, viewport: { width: 1440, height: 1000 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
 const results = [], errors = [];
 const baseline = process.env.PERF_BASELINE === '1';
+const { ctx: context, worker, close } = await launchExtension({ name: 'interface', override: (url) => {
+  if (!url.includes('/feed/rcmd') && !url.includes('/x/web-interface/popular')) return null;
+  const response = apiBody(url), popular = url.includes('/popular');
+  const samples = popular ? response.data.list : response.data.item;
+  const videos = Array.from({ length: 120 }, (_, i) => ({
+    ...samples[i % samples.length], bvid: `BV${String((popular ? 200 : 0) + i).padStart(10, '0')}`,
+    is_ad: false,
+  }));
+  if (popular) response.data.list = videos;
+  else response.data.item = videos;
+  return response;
+} });
 try {
-  await installMocks(context, url => {
-    if (!url.includes('/feed/rcmd') && !url.includes('/x/web-interface/popular')) return null;
-    const response = apiBody(url), popular = url.includes('/popular');
-    const samples = popular ? response.data.list : response.data.item;
-    const videos = Array.from({ length: 120 }, (_, i) => ({
-      ...samples[i % samples.length], bvid: `BV${String((popular ? 200 : 0) + i).padStart(10, '0')}`,
-      is_ad: false,
-    }));
-    if (popular) response.data.list = videos;
-    else response.data.item = videos;
-    return response;
-  });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': {
     intro: false, weather: false, footprint: false, bg: { mode: 'off' }, theme: 'dark',
   } }));
@@ -162,5 +155,5 @@ try {
   assert.deepEqual(errors, []);
 } finally {
   writeFileSync(join(out, 'report.json'), JSON.stringify({ ext, rate, scope: 'CPU-throttled Chromium with 120 fixture cards, backgrounds disabled to isolate UI CPU/layout work. Timings exclude external network latency.', results, errors }, null, 2));
-  await context.close();
+  await close();
 }

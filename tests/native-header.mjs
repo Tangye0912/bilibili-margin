@@ -1,24 +1,14 @@
 // Exercise the actual wallpaper layer and native navigation placeholders.
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const extension = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/native-header');
-mkdirSync(out, { recursive: true });
+const out = outDir('tests/artifacts/native-header');
 const results = [], errors = [];
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-native-header-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, viewport: { width: 1440, height: 1000 },
-  args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
-});
+const { ctx: context, worker, close } = await launchExtension({ name: 'native-header' });
 try {
-  await installMocks(context);
   await context.addInitScript(() => sessionStorage.setItem('margin:intro-played', '1'));
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const page = context.pages()[0];
   page.on('pageerror', error => errors.push(error.message));
   const wallpaper = await page.evaluate(() => {
@@ -100,5 +90,5 @@ try {
   assert.deepEqual(errors, []);
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2));
-  await context.close();
+  await close();
 }

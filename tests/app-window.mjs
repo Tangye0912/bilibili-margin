@@ -1,21 +1,13 @@
 // 使用真实 --app 窗口的 standalone 模式，不覆盖 matchMedia。
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { launchExtension } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
 for (const app of [false, true]) {
-  const dir = mkdtempSync(join(tmpdir(), 'margin-app-test-'));
-  const ctx = await chromium.launchPersistentContext(dir, {
-    ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-    headless: true, viewport: { width: 1440, height: 900 },
-    args: [...(app ? ['--app=data:text/html,margin-app-test'] : []), `--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+  const { ctx, close } = await launchExtension({
+    name: 'app-test', viewport: { width: 1440, height: 900 },
+    args: [...(app ? ['--app=data:text/html,margin-app-test'] : [])],
   });
   try {
-    await installMocks(ctx);
     await ctx.addInitScript(() => sessionStorage.setItem('margin:intro-played', '1'));
     const page = ctx.pages()[0] ?? await ctx.newPage();
     await page.goto('https://www.bilibili.com/', { waitUntil: 'domcontentloaded' });
@@ -85,5 +77,5 @@ for (const app of [false, true]) {
       assert.equal(page.url(), 'https://www.bilibili.com/?margin=off');
       console.log('PASS margin=off leaves native link handling untouched');
     }
-  } finally { await ctx.close(); rmSync(dir, { recursive: true, force: true }); }
+  } finally { await close(); }
 }

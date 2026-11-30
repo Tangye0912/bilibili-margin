@@ -1,22 +1,26 @@
 // 更新提醒（v0.61）：后台定时查到新版 → 图标角标 → 页面里提醒一次 → 入口指向官方发布页。
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { installMocks } from './mocks.mjs';
+import { launchExtension, outDir } from './harness.mjs';
 
 const extension = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/update-reminder');
-mkdirSync(out, { recursive: true });
+const out = outDir('tests/artifacts/update-reminder');
 const manifest = JSON.parse(readFileSync(join(extension, 'manifest.json'), 'utf8'));
 const nextVersion = manifest.version.split('.').map((part, i) => (i === 2 ? Number(part) + 1 : Number(part))).join('.');
 const releaseUrl = `https://github.com/jiuyang5354/bilibili-margin/releases/tag/v${nextVersion}`;
 
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-reminder-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, viewport: { width: 1440, height: 1000 },
-  args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+// GitHub 发布页路由要在拿到后台 worker 之前就装好，所以走 mocks 而不是等 launchExtension 返回后再 route。
+const { ctx: context, worker, close } = await launchExtension({
+  name: 'reminder',
+  mocks: async (ctx) => {
+    await installMocks(ctx);
+    await ctx.route('https://api.github.com/repos/jiuyang5354/bilibili-margin/releases/latest', route => route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({ tag_name: `v${nextVersion}`, name: `v${nextVersion}`, html_url: releaseUrl }),
+    }));
+  },
 });
 const results = [];
 /** service worker 里读扩展存储，页面上下文读不到 chrome.storage */
@@ -29,12 +33,6 @@ async function until(fn, label) {
   throw new Error('等待超时：' + label);
 }
 try {
-  await installMocks(context);
-  await context.route('https://api.github.com/repos/jiuyang5354/bilibili-margin/releases/latest', route => route.fulfill({
-    contentType: 'application/json',
-    body: JSON.stringify({ tag_name: `v${nextVersion}`, name: `v${nextVersion}`, html_url: releaseUrl }),
-  }));
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': { intro: false, theme: 'light', bg: { mode: 'off' } } }));
 
   // 默认关闭：不开周期就不该有定时任务
@@ -89,6 +87,6 @@ try {
   results.push('关闭后清除任务、提醒与角标');
   assert.deepEqual(errors, []);
 } finally {
-  await context.close();
+  await close();
 }
 results.forEach(result => console.log('PASS ' + result));

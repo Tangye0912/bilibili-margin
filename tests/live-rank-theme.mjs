@@ -1,24 +1,18 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/live-rank-theme');
-mkdirSync(out, { recursive: true });
-const extension = resolve(process.env.SMOKE_EXT || 'dist'), results = [], errors = [];
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-rank-theme-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, args: ['--headless=new', '--no-sandbox', `--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
-  viewport: { width: 1440, height: 900 }, locale: 'zh-CN',
+const out = outDir('tests/artifacts/live-rank-theme');
+const results = [], errors = [];
+const { ctx: context, worker, close } = await launchExtension({
+  name: 'rank-theme', args: ['--headless=new', '--no-sandbox'], viewport: { width: 1440, height: 900 }, locale: 'zh-CN',
 });
 const luminance = value => {
   const rgb = value.match(/[\d.]+/g).slice(0, 3).map(Number).map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
   return rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722;
 };
 try {
-  await installMocks(context);
   await context.route('https://live.bilibili.com/3', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><head><meta charset="utf-8"><style>
     :root{--Ga9:#18191c;--Ga0:#f6f7f8;--Ga2:#e3e5e7;--text_white:#fff}body{margin:0}
     .app-body{display:grid;grid-template-columns:1fr 360px;gap:24px;margin:50px auto;width:1200px;padding-top:80px}
@@ -34,7 +28,6 @@ try {
       <div class="rank-list-content guard-rank-cntr"><div class="list"><div class="item gift-rank-list-item"><span class="rank">1</span><span class="fans-medal">粉丝牌</span><span class="uname name"><a class="live-skin-main-a-text" href="https://space.bilibili.com/1">排行榜用户</a></span><span class="score">1280</span></div></div></div>
       <div class="own">我的排名</div>
     </div></section><div class="chat-history-panel">聊天区</div></aside></main></body></html>` }));
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const page = await context.newPage(); page.on('pageerror', error => errors.push(error.message));
   for (const theme of ['dark', 'light']) {
     await worker.evaluate(theme => chrome.storage.local.set({ 'margin:settings': { intro: false, theme, bg: { mode: 'off' } } }), theme);
@@ -71,4 +64,4 @@ try {
     }
   }
   assert.deepEqual(errors, []);
-} finally { writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2)); await context.close(); }
+} finally { writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2)); await close(); }

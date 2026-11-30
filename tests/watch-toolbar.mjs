@@ -1,22 +1,15 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/watch-toolbar');
-mkdirSync(out, { recursive: true });
-const extension = resolve(process.env.SMOKE_EXT || 'dist');
+const out = outDir('tests/artifacts/watch-toolbar');
 const results = [];
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-toolbar-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, args: ['--headless=new', '--no-sandbox', `--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+const { ctx: context, worker, close } = await launchExtension({
+  name: 'toolbar', args: ['--headless=new', '--no-sandbox'],
   viewport: { width: 1440, height: 900 }, locale: 'zh-CN',
 });
 try {
-  await installMocks(context);
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': { intro: false, theme: 'dark', wide: false, bg: { mode: 'off' } } }));
   const page = await context.newPage();
   page.setDefaultTimeout(6000);
@@ -81,5 +74,5 @@ try {
     results.push({ name: 'wide-recommendations-scroll', ok: true, before, after });
     console.log('PASS wide-recommendations-scroll');
   } catch (error) { results.push({ name: 'wide-recommendations-scroll', ok: false, error: error.message }); console.log(`FAIL wide-recommendations-scroll: ${error.message}`); }
-} finally { writeFileSync(join(out, 'results.json'), JSON.stringify(results, null, 2)); await context.close(); }
+} finally { writeFileSync(join(out, 'results.json'), JSON.stringify(results, null, 2)); await close(); }
 if (results.some(result => !result.ok)) process.exitCode = 1;

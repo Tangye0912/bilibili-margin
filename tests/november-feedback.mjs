@@ -1,25 +1,17 @@
 import { draftValue } from './message-draft.mjs';
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { resolve, join } from 'node:path';
-import { installMocks } from './mocks.mjs';
-const out=resolve(process.env.SMOKE_OUT||'artifacts/issues-20261109/regression');mkdirSync(out,{recursive:true});
-const ext=resolve(process.env.SMOKE_EXT||'dist');
-const ctx=await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(),'margin-november-')),{
- ...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'chromium'}),headless:true,
- viewport:{width:2560,height:1400},args:[`--disable-extensions-except=${ext}`,`--load-extension=${ext}`],
-});
-const results=[],errors=[];
-const check=async(name,run)=>{try{await run();results.push({name,ok:true});console.log('PASS '+name);}catch(e){results.push({name,ok:false,error:e.message});console.log('FAIL '+name+': '+e.message);}};
-try {
- await installMocks(ctx,u=>{
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
+const out=outDir('artifacts/issues-20261109/regression');
+const {ctx,worker,close}=await launchExtension({name:'november',viewport:{width:2560,height:1400},override:u=>{
   if(u.includes('/x/relation/relations'))return {code:0,data:Object.fromEntries(new URL(u).searchParams.get('fids').split(',').map(mid=>[mid,{attribute:2}]))};
   if(u.includes('/fetch_session_msgs'))return {code:0,data:{messages:[{sender_uid:2,msg_type:1,content:JSON.stringify({content:'[支持][罗小黑_鼓掌]'}),timestamp:1,msg_key:'november-emotes',msg_seqno:1}],e_infos:[{text:'[支持]',url:'//i0.hdslb.com/support.png',size:1},{text:'[罗小黑_鼓掌]',url:'//i0.hdslb.com/large.gif',size:2}]}};
   if(u.includes('/x/emote/user/panel/web'))return {code:0,data:{packages:[{id:1,text:'默认表情',emote:[{text:'[支持]',url:'//i0.hdslb.com/support.png',flags:{unlocked:0}},{text:'[加油]',url:'//i0.hdslb.com/still.png',gif_url:'//i0.hdslb.com/animate.gif',meta:{size:2}}]},{id:2,text:'颜文字',emote:[{text:'(｀・ω・´)',type:4}]}]}};
- });
- const worker=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker');
+}});
+const results=[],errors=[];
+const check=async(name,run)=>{try{await run();results.push({name,ok:true});console.log('PASS '+name);}catch(e){results.push({name,ok:false,error:e.message});console.log('FAIL '+name+': '+e.message);}};
+try {
  await worker.evaluate(()=>chrome.storage.local.set({'margin:settings':{theme:'dark',intro:false,bg:{mode:'off'}}}));
  const page=await ctx.newPage();page.on('pageerror',e=>errors.push(e.message));
  await check('230-tv-channel-is-not-a-localized-homepage', async () => {
@@ -123,5 +115,5 @@ try {
   }
  });
  assert.deepEqual(errors,[]);
-} finally {writeFileSync(join(out,'results.json'),JSON.stringify({results,errors},null,2));await ctx.close();}
+} finally {writeFileSync(join(out,'results.json'),JSON.stringify({results,errors},null,2));await close();}
 if(results.some(r=>!r.ok))process.exitCode=1;

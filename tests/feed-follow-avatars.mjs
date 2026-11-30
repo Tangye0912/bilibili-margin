@@ -1,21 +1,11 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { tmpdir } from 'node:os';
-import { installMocks } from './mocks.mjs';
-const ext = resolve(process.env.SMOKE_EXT || 'dist'), out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/feed-follow-avatars');
-mkdirSync(out, { recursive: true });
-const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-feed-faces-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, viewport: { width: 1440, height: 1000 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
+const out = outDir('tests/artifacts/feed-follow-avatars');
+const { ctx, seed, close } = await launchExtension({ name: 'feed-faces' });
 const results = [], errors = [];
 try {
-  await installMocks(ctx);
-  const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
-  const seed = patch => worker.evaluate(async patch => { const saved = (await chrome.storage.local.get('margin:settings'))['margin:settings']; await chrome.storage.local.set({ 'margin:settings': { ...saved, ...patch } }); }, patch);
   await seed({ intro: false, theme: 'dark', feedLayout: 'classic', feedFollowList: true, bg: { mode: 'off' } });
   const page = await ctx.newPage(); page.on('pageerror', e => errors.push(e.message));
   await page.goto('https://t.bilibili.com/');
@@ -49,5 +39,5 @@ try {
   await seed({ feedLayout: 'classic' }); await follows.waitFor({ state: 'visible' });
   assert.equal(Math.round((await rows.first().locator('img').boundingBox()).width), 26);
   assert.deepEqual(errors, []);
-} finally { writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2)); await ctx.close(); }
+} finally { writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2)); await close(); }
 console.log('PASS follow avatars fit their circular frames in both themes and layouts');

@@ -1,13 +1,9 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const extension = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/intro');
-mkdirSync(out, { recursive: true });
+const out = outDir('tests/artifacts/intro');
 const results = [];
 for (const [name, flags, force, theme] of [
   ['software', ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'], false, 'dark'],
@@ -16,14 +12,12 @@ for (const [name, flags, force, theme] of [
   ['no-webgl', ['--disable-webgl'], false, 'light'],
 ]) {
   if (process.env.INTRO_ONLY && name !== process.env.INTRO_ONLY) continue;
-  const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-intro-')), {
-    ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-    headless: true, args: ['--headless=new', '--no-sandbox', ...flags, `--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
-    viewport: { width: 1440, height: 900 }, reducedMotion: 'no-preference',
+  // reducedMotion: 'no-preference' (dropped) is Playwright's default.
+  const { ctx: context, worker, close } = await launchExtension({
+    name: 'intro', args: ['--headless=new', '--no-sandbox', ...flags], viewport: { width: 1440, height: 900 },
   });
   try {
-    await installMocks(context);
-    const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+    // Local seed helper kept: it forces intro/theme defaults instead of merging.
     const seed = patch => worker.evaluate(({ patch, theme }) => chrome.storage.local.set({ 'margin:settings': {
       intro: true, reduceMotion: false, theme, bg: { mode: 'off' }, ...patch,
     } }), { patch, theme });
@@ -70,7 +64,7 @@ for (const [name, flags, force, theme] of [
     results.push({ name, ok: true, skipMs }); console.log(`PASS ${name}: animation, cleanup, reload, skip (${skipMs}ms) and settings`);
   } catch (error) {
     results.push({ name, ok: false, error: error.message }); console.log(`FAIL ${name}: ${error.message}`);
-  } finally { await context.close(); }
+  } finally { await close(); }
 }
 writeFileSync(join(out, 'results.json'), JSON.stringify(results, null, 2));
 if (results.some(result => !result.ok)) process.exitCode = 1;

@@ -1,33 +1,28 @@
 // UI workload comparison. UI counters are collected in the extension isolated world;
 // headless timings do not represent the user's physical GPU frame rate.
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { apiBody, installMocks } from './mocks.mjs';
+import { apiBody } from './mocks.mjs';
+import { extDir, launchExtension, outDir } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/performance-ui');
-mkdirSync(out, { recursive: true });
-const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-perf-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }), headless: true,
-  args: ['--headless=new', '--no-sandbox', `--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-  viewport: { width: 1440, height: 1000 }, locale: 'zh-CN', colorScheme: 'dark',
-});
-const results = [];
-const assertPerformance = process.env.PERF_BASELINE !== '1';
-try {
-  let uniqueBatch = false;
-  await installMocks(ctx, (url) => {
+const out = outDir('tests/artifacts/performance-ui');
+const ext = extDir();
+let uniqueBatch = false;
+const { ctx, worker: sw, close } = await launchExtension({
+  name: 'perf', args: ['--headless=new', '--no-sandbox'], locale: 'zh-CN', colorScheme: 'dark',
+  override: (url) => {
     if (uniqueBatch && url.includes('/feed/rcmd')) {
       const body = apiBody(url);
       body.data.item = body.data.item.map((v, i) => ({ ...v, bvid: `BV1prf${String(i).padStart(6, '0')}` }));
       return body;
     }
-  });
+  },
+});
+const results = [];
+const assertPerformance = process.env.PERF_BASELINE !== '1';
+try {
   await ctx.addInitScript(() => sessionStorage.setItem('margin:intro-played', '1'));
-  const sw = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
   await sw.evaluate(() => chrome.storage.local.set({ 'margin:settings': { theme: 'dark', intro: false } }));
   const page = ctx.pages()[0];
   let feedRequests = 0;
@@ -142,5 +137,5 @@ try {
   console.log('PASS: recommendation loading recovers when fresh videos arrive');
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify({ extension: ext, scope: 'isolated Chromium; mocked Bilibili; UI CPU/layout counts, not physical GPU FPS', results }, null, 2));
-  await ctx.close();
+  await close();
 }

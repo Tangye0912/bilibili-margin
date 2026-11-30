@@ -1,21 +1,14 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/native-watch-feedback');
-mkdirSync(out, { recursive: true });
-const extension = resolve(process.env.SMOKE_EXT || 'dist'), results = [], errors = [];
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-native-feedback-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, args: ['--headless=new', '--no-sandbox', `--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
-  viewport: { width: 1440, height: 900 }, locale: 'zh-CN',
+const out = outDir('tests/artifacts/native-watch-feedback');
+const results = [], errors = [];
+const { ctx: context, worker, close } = await launchExtension({
+  name: 'native-feedback', args: ['--headless=new', '--no-sandbox'], viewport: { width: 1440, height: 900 }, locale: 'zh-CN',
 });
 try {
-  await installMocks(context);
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const patch = value => worker.evaluate(async value => {
     const key = 'margin:settings', stored = await chrome.storage.local.get(key);
     await chrome.storage.local.set({ [key]: { ...stored[key], ...value } });
@@ -99,5 +92,5 @@ try {
     return frames;
   });
   assert.deepEqual(errors, []);
-} finally { writeFileSync(join(out,'results.json'),JSON.stringify({results,errors},null,2)); await context.close(); }
+} finally { writeFileSync(join(out,'results.json'),JSON.stringify({results,errors},null,2)); await close(); }
 if (results.some(result => !result.ok)) process.exitCode = 1;

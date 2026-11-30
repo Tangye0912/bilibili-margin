@@ -1,21 +1,14 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { resolve, join } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/recommendation-feedback');
-mkdirSync(out, { recursive: true });
-const extension = resolve(process.env.SMOKE_EXT || 'dist');
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-feed-feedback-')), {
-  channel: 'chromium', headless: true, viewport: { width: 1440, height: 1000 },
-  args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
-});
+const out = outDir('tests/artifacts/recommendation-feedback');
 const requests = [], results = [], errors = [];
 let concurrent = 0, maximumConcurrent = 0;
-try {
-  await installMocks(context, async address => {
+const { ctx: context, worker, close } = await launchExtension({
+  name: 'feed-feedback',
+  override: async address => {
     const url = new URL(address);
     if (!url.pathname.endsWith('/feed/rcmd')) return null;
     const params = Object.fromEntries(url.searchParams);
@@ -28,8 +21,9 @@ try {
       const id = round * 12 + i + 1;
       return { goto: 'av', id, bvid: `BV${String(id).padStart(10, '0')}`, title: `推荐 ${id}`, pic: 'https://i0.hdslb.com/test.jpg', owner: { mid: id + 100, name: id === 1 ? 'Blocked' : `作者 ${id}` }, stat: { view: 1000, danmaku: 5 }, duration: 300 };
     }) } };
-  });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  },
+});
+try {
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': {
     intro: false, theme: 'dark', bg: { mode: 'off' }, footprint: false, weather: false,
     batchNav: true, batchSize: 12, batchPrefetch: false, appFeed: false, rerank: false,
@@ -91,5 +85,5 @@ try {
   console.log(`PASS ${results.length} recommendation feedback groups`);
 } finally {
   writeFileSync(join(out, 'report.json'), JSON.stringify({ results, errors, requests, maximumConcurrent }, null, 2));
-  await context.close();
+  await close();
 }

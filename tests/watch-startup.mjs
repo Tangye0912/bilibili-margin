@@ -1,14 +1,10 @@
 // The native loading player has no data-screen until its initialization completes.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { chromium } from 'playwright';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/watch-startup');
-mkdirSync(out, { recursive: true });
+const out = outDir('tests/artifacts/watch-startup');
 const results = [], errors = [];
 const fixture = `<!doctype html><html><head><meta charset="utf-8"><style>
   body{margin:0;background:#eee}.video-container-v1{display:flex;width:1200px;margin:auto;gap:24px}
@@ -31,15 +27,9 @@ const fixture = `<!doctype html><html><head><meta charset="utf-8"><style>
   <div class="right-container"><div class="up-panel-container">UP 主</div><div id="danmukuBox">弹幕列表</div></div>
 </div></div><script>window.originalPlayer=document.querySelector('.bpx-player-container');window.originalVideo=document.querySelector('video');</script></body></html>`;
 
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-watch-startup-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-  viewport: { width: 1440, height: 1000 }, locale: 'zh-CN',
-});
+const { ctx: context, worker, close } = await launchExtension({ name: 'watch-startup', locale: 'zh-CN' });
 try {
-  await installMocks(context);
   await context.route('https://www.bilibili.com/video/**', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: fixture }));
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': {
     intro: false, wide: false, autoWeb: false, webScroll: false, radius: 100, theme: 'dark', bg: { mode: 'off' },
   } }));
@@ -117,6 +107,6 @@ try {
   await disabled.close();
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2));
-  await context.close();
+  await close();
 }
 if (results.some(result => !result.ok) || errors.length) process.exitCode = 1;

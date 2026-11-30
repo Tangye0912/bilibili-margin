@@ -1,21 +1,15 @@
 // 真实扩展后台 + 原生媒体播放/seek；只把 B 站和社区网络接口替换为离线样本。
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { join } from 'node:path';
+import { launchExtension } from './harness.mjs';
 
 const bvid = 'BV1mdxN68E7F', watch = `https://www.bilibili.com/video/${bvid}/`;
-const dir = mkdtempSync(join(tmpdir(), 'margin-sponsor-test-'));
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const ctx = await chromium.launchPersistentContext(dir, {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, viewport: { width: 1440, height: 900 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--autoplay-policy=no-user-gesture-required'],
+const { ctx, worker, seed: settings, close } = await launchExtension({
+  name: 'sponsor-test', viewport: { width: 1440, height: 900 },
+  args: ['--autoplay-policy=no-user-gesture-required'],
+  override: (u) => u.includes('/x/web-interface/view?') ? { code: 0, data: { pages: [{ page: 1, cid: 101 }, { page: 2, cid: 102 }] } } : null,
 });
 try {
-  await installMocks(ctx, (u) => u.includes('/x/web-interface/view?') ? { code: 0, data: { pages: [{ page: 1, cid: 101 }, { page: 2, cid: 102 }] } } : null);
   await ctx.addInitScript(() => sessionStorage.setItem('margin:intro-played', '1'));
   let providerCalls = 0;
   let providerSeen;
@@ -48,11 +42,6 @@ try {
   });
   const page = ctx.pages()[0];
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
-  const sw = ctx.serviceWorkers()[0] ?? await ctx.waitForEvent('serviceworker');
-  const settings = (patch) => sw.evaluate(async (p) => {
-    const current = (await chrome.storage.local.get('margin:settings'))['margin:settings'] ?? {};
-    await chrome.storage.local.set({ 'margin:settings': { ...current, ...p } });
-  }, patch);
   await settings({ bg: { mode: 'off' }, intro: false, privacyExternal: true });
   await page.goto(watch, { waitUntil: 'domcontentloaded' });
   await page.locator('#margin-watch-top header.top').waitFor();
@@ -108,4 +97,4 @@ try {
   assert.equal(providerCalls, 1);
   assert.deepEqual(errors, []);
   console.log('PASS disabling immediately removes the notice and stops skipping');
-} finally { await ctx.close(); rmSync(dir, { recursive: true, force: true }); }
+} finally { await close(); }

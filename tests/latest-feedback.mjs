@@ -1,21 +1,14 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/latest-feedback');
-mkdirSync(out, { recursive: true });
-const extension = resolve(process.env.SMOKE_EXT || 'dist');
+const out = outDir('tests/artifacts/latest-feedback');
 const results = [];
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-feedback-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, args: ['--headless=new', '--no-sandbox', `--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+const { ctx: context, worker, close } = await launchExtension({
+  name: 'feedback', args: ['--headless=new', '--no-sandbox'],
   viewport: { width: 1440, height: 900 }, locale: 'zh-CN',
-});
-try {
-  await installMocks(context, async url => {
+  override: async url => {
     if (!url.includes('/web-dynamic/v1/feed/')) return null;
     return { code: 0, data: { items: [{ id_str: '900001', type: 'DYNAMIC_TYPE_WORD',
       basic: { comment_type: 17, comment_id_str: '900001' },
@@ -25,8 +18,9 @@ try {
           jump_url: '//www.bilibili.com/video/BV1mdxN68E7F/', stat: { play: '2193.6万', danmaku: '39.6万' } } },
       } },
     }], has_more: false, offset: '' } };
-  });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  },
+});
+try {
   const page = await context.newPage();
   const check = async (name, run) => {
     try { const evidence = await run(); results.push({ name, ok: true, evidence }); console.log(`PASS ${name}`); }
@@ -123,6 +117,6 @@ try {
   });
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify(results, null, 2));
-  await context.close();
+  await close();
 }
 if (results.some(result => !result.ok)) process.exitCode = 1;

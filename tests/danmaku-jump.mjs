@@ -1,21 +1,14 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const extension = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/danmaku-jump');
-mkdirSync(out, { recursive: true });
+const out = outDir('tests/artifacts/danmaku-jump');
 const results = [], errors = [], calls = [];
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-danmaku-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, viewport: { width: 1440, height: 900 },
-  args: ['--headless=new', '--no-sandbox', `--disable-extensions-except=${extension}`, `--load-extension=${extension}`, '--autoplay-policy=no-user-gesture-required'],
-});
+const { ctx: context, worker, close } = await launchExtension({ name: 'danmaku', viewport: { width: 1440, height: 900 },
+  args: ['--headless=new', '--no-sandbox', '--autoplay-policy=no-user-gesture-required'],
+  override: url => url.includes('/x/web-interface/view?') ? { code: 0, data: { pages: [1, 2, 3, 4].map(page => ({ page, cid: 100 + page, duration: 120 })) } } : null });
 try {
-  await installMocks(context, url => url.includes('/x/web-interface/view?') ? { code: 0, data: { pages: [1, 2, 3, 4].map(page => ({ page, cid: 100 + page, duration: 120 })) } } : null);
   let dmDelay = 0;
   await context.route('https://api.bilibili.com/x/v1/dm/list.so*', async route => {
     const cid = new URL(route.request().url()).searchParams.get('oid');
@@ -37,7 +30,6 @@ try {
     return route.fulfill({ status: range ? 206 : 200, contentType: 'audio/wav', body: wav.subarray(start, end + 1),
       headers: { 'accept-ranges': 'bytes', ...(range ? { 'content-range': `bytes ${start}-${end}/${wav.length}` } : {}) } });
   });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const settings = patch => worker.evaluate(async patch => {
     const current = (await chrome.storage.local.get('margin:settings'))['margin:settings'] ?? {};
     await chrome.storage.local.set({ 'margin:settings': { ...current, ...patch } });
@@ -123,6 +115,6 @@ try {
   assert.deepEqual(errors, []);
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors, calls }, null, 2));
-  await context.close();
+  await close();
 }
 

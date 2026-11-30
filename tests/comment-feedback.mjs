@@ -1,22 +1,16 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const extension = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/comment-feedback');
-mkdirSync(out, { recursive: true });
+const out = outDir('tests/artifacts/comment-feedback');
 const results = [], laterRequests = [];
 let rejectLater = false;
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-comments-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, args: ['--headless=new', '--no-sandbox', `--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+const { ctx: context, worker, close } = await launchExtension({
+  name: 'comments', args: ['--headless=new', '--no-sandbox'],
   viewport: { width: 1440, height: 900 }, locale: 'zh-CN',
 });
 try {
-  await installMocks(context);
   await context.addCookies([{ name: 'bili_jct', value: 'test-token', domain: '.bilibili.com', path: '/' }]);
   await context.route('**/x/v2/history/toview/add', async route => {
     laterRequests.push(new URLSearchParams(route.request().postData()).get('bvid'));
@@ -26,8 +20,8 @@ try {
       'access-control-allow-credentials': 'true',
     }, body: JSON.stringify(rejectLater ? { code: -1, message: '重试添加' } : { code: 0 }) });
   });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const page = await context.newPage(); page.setDefaultTimeout(5000);
+  // Local seed helper kept: it differs from the harness one (forces defaults instead of merging).
   const seed = patch => worker.evaluate(patch => chrome.storage.local.set({ 'margin:settings': { searchStyle: 'new', intro: false, theme: 'dark', bg: { mode: 'off' }, ...patch } }), patch);
   const check = async (name, run) => {
     if (process.env.FEEDBACK_ONLY && !name.startsWith(process.env.FEEDBACK_ONLY)) return;
@@ -219,6 +213,6 @@ try {
   });
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify({ results, laterRequests }, null, 2));
-  await context.close();
+  await close();
 }
 if (results.some(result => !result.ok)) process.exitCode = 1;

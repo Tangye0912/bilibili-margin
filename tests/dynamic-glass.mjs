@@ -1,16 +1,9 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { resolve, join } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist'), out = resolve(process.env.SMOKE_OUT || 'delivery/dynamic-glass-0.6.39');
-mkdirSync(out, { recursive: true });
-const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-dyn-glass-')), {
-  channel: 'chromium', headless: true, viewport: { width: 1440, height: 1100 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
+const out = outDir('delivery/dynamic-glass-0.6.39');
 const results = [], errors = [];
 let centerPixelDelta;
 const check = async (name, run) => { await run(); results.push({ name, passed: true }); console.log(`PASS ${name}`); };
@@ -18,13 +11,12 @@ const item = (id, text) => ({ id_str: id, type: 'DYNAMIC_TYPE_WORD', basic: { co
   module_author: { mid: 1, name: '映间编辑部', face: 'https://i0.hdslb.com/bfs/mock/avatar.jpg', pub_ts: Math.floor(Date.now() / 1000) - 60 },
   module_dynamic: { desc: { text } }, module_stat: { comment: { count: 1 }, like: { count: 2 }, forward: { count: 0 } },
 } });
+const { ctx, worker, close } = await launchExtension({ name: 'dyn-glass', viewport: { width: 1440, height: 1100 }, override: async url => {
+  const p = new URL(url).pathname;
+  if (p.endsWith('/feed/all')) return { code: 0, data: { items: [item('8001', '动态玻璃验证'), { ...item('8002', '转发玻璃验证'), orig: item('8003', '原始内容\n'.repeat(55)) }], has_more: false, offset: '' } };
+  if (p === '/x/v2/reply') return { code: 0, data: { replies: [{ rpid: 1, member: { uname: '读者', mid: 2, avatar: 'https://i0.hdslb.com/bfs/mock/avatar.jpg' }, content: { message: '正文、姓名和按钮沿用原配色。' }, ctime: Math.floor(Date.now() / 1000) }], page: { count: 1, size: 8 } } };
+} });
 try {
-  await installMocks(ctx, async url => {
-    const p = new URL(url).pathname;
-    if (p.endsWith('/feed/all')) return { code: 0, data: { items: [item('8001', '动态玻璃验证'), { ...item('8002', '转发玻璃验证'), orig: item('8003', '原始内容\n'.repeat(55)) }], has_more: false, offset: '' } };
-    if (p === '/x/v2/reply') return { code: 0, data: { replies: [{ rpid: 1, member: { uname: '读者', mid: 2, avatar: 'https://i0.hdslb.com/bfs/mock/avatar.jpg' }, content: { message: '正文、姓名和按钮沿用原配色。' }, ctime: Math.floor(Date.now() / 1000) }], page: { count: 1, size: 8 } } };
-  });
-  const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
   await worker.evaluate(async () => { await globalThis.marginLocalGlassReady; await chrome.storage.local.set({ 'margin:settings': { intro: false, theme: 'dark', glass: 'liquid', bg: { mode: 'off' } } }); });
   const page = await ctx.newPage(); page.on('pageerror', error => errors.push(error.message));
   await page.goto('https://t.bilibili.com/');
@@ -149,5 +141,5 @@ try {
   });
 } finally {
   writeFileSync(join(out, 'report.json'), JSON.stringify({ results, errors, centerPixelDelta, scope: 'Actual built extension in isolated Chromium; all HTTP mocked. No real account or comment writes.' }, null, 2));
-  await ctx.close();
+  await close();
 }

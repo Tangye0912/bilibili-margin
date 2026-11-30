@@ -1,22 +1,12 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/home-width');
-mkdirSync(out, { recursive: true });
+const out = outDir('tests/artifacts/home-width');
 const results = [], errors = [];
-const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-home-width-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, viewport: { width: 2560, height: 1440 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
+const { ctx, worker, close } = await launchExtension({ name: 'home-width', viewport: { width: 2560, height: 1440 } });
 try {
-  await installMocks(ctx);
-  const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': { intro: false, theme: 'dark', bg: { mode: 'off' } } }));
   const page = await ctx.newPage();
   page.on('pageerror', e => errors.push(e.message));
@@ -80,6 +70,6 @@ try {
   assert.deepEqual(errors, []);
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2));
-  await ctx.close();
+  await close();
 }
 console.log(JSON.stringify(results));

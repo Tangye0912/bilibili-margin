@@ -1,19 +1,11 @@
 // 播放页 / 搜索页顶栏整条透明：两侧空白不能拦截点击，只有搜索框、快捷入口、品牌等真实控件接收事件；抽屉和悬浮菜单照常可用。
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/watch-header-pointer-events');
-mkdirSync(out, { recursive: true });
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-watch-hit-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, viewport: { width: 1920, height: 1000 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
+const out = outDir('tests/artifacts/watch-header-pointer-events');
+const { ctx, worker, close } = await launchExtension({ name: 'watch-hit', viewport: { width: 1920, height: 1000 } });
 const results = [], errors = [];
 // 顶栏高度 35px 处，从左到右每隔 16px 取一点，在 Shadow Root 内部做命中测试（document 层会被重定向到宿主）：
 // 穿过带子落到页面上（返回的是页面元素，不在 Shadow Root 内）= 放行；落在搜索框、快捷入口、品牌等控件上 = 允许；落在 Shadow Root 内的其他元素上 = 被拦截
@@ -33,8 +25,6 @@ const controlHit = (page, selector) => page.evaluate((selector) => {
   return !!at && (el === at || el.contains(at));
 }, selector);
 try {
-  await installMocks(ctx);
-  const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': { intro: false, weather: false, footprint: false, bg: { mode: 'off' }, theme: 'dark', autoWeb: false, wide: false } }));
   const page = await ctx.newPage(); page.on('pageerror', (e) => errors.push(e.message));
   for (const [kind, url] of [['watch', 'https://www.bilibili.com/video/BV1mdxN68E7F/'], ['search', 'https://search.bilibili.com/all?keyword=%E6%B5%8B%E8%AF%95']]) {
@@ -66,5 +56,5 @@ try {
   results.forEach((result) => console.log('PASS ' + result));
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2));
-  await ctx.close();
+  await close();
 }

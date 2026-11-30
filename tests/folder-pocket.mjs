@@ -1,14 +1,11 @@
 // Mounted extension, deterministic offline cover. Run after npm run build.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { chromium } from 'playwright';
-import { installMocks } from './mocks.mjs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { extDir, launchExtension, outDir } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/folder-pocket');
-mkdirSync(out, { recursive: true });
+const ext = extDir();
+const out = outDir('tests/artifacts/folder-pocket');
 const cover = readFileSync(new URL('./fixtures/folder-cover.svg', import.meta.url));
 const src = 'https://i0.hdslb.com/bfs/mock/folder-pocket';
 const longTitle = '北岸档案：沿海灯塔、港口与胶片摄影手记';
@@ -19,28 +16,24 @@ const folders = [
 // A comb provides measurable edges: brightness alone cannot shift their x positions.
 const comb = '<svg xmlns="http://www.w3.org/2000/svg" width="728" height="592"><defs><pattern id="p" width="28" height="28" patternUnits="userSpaceOnUse" patternTransform="rotate(-22)"><rect width="28" height="28" fill="#1c3f51"/><path d="M0 0h11v28H0z" fill="#f3df9b"/></pattern></defs><rect width="728" height="592" fill="url(#p)"/></svg>';
 const frame = i => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 544 368"><rect width="544" height="368" fill="${['#b4a78c', '#93afa5', '#a3b7be', '#bba191'][i]}"/><path d="M0 180l86 -29 48 12 127 -51 92 35 68 -21 123 47v120H0z" fill="#577a79"/><path d="M0 220q70 -18 148 -2t180 -3 216 -11v164H0z" fill="#32595e"/></svg>`;
-const profile = mkdtempSync(join(tmpdir(), 'margin-folder-pocket-'));
-const context = await chromium.launchPersistentContext(profile, {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  viewport: { width: 1380, height: 960 }, deviceScaleFactor: 1.5, headless: true,
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
-const report = { extension: ext, checks: [], pixels: {}, pageErrors: [] };
-const check = (name, value) => { assert.ok(value, name); report.checks.push(name); };
-try {
-  let diagnostic = true;
-  await installMocks(context, url => {
+let diagnostic = true;
+const { ctx: context, worker, close } = await launchExtension({
+  name: 'folder-pocket', viewport: { width: 1380, height: 960 }, deviceScaleFactor: 1.5,
+  override: url => {
     const u = new URL(url);
     if (u.pathname.includes('/fav/folder/created/list')) return { code: 0, data: { list: folders, count: folders.length, has_more: false } };
     if (u.pathname.includes('/fav/resource/list')) return { code: 0, data: { has_more: false, medias: diagnostic || u.searchParams.get('media_id') !== '101' ? [] : [0, 1, 2, 3].map(i => ({
       id: 1000 + i, bvid: 'BV1mock0000' + i, type: 2, attr: 0, title: '海岸采样 ' + (i + 1), cover: src + `/frame-${i}.jpg`, duration: 80, upper: { mid: 1, name: '离线样本' },
     })) } };
-  });
+  },
+});
+const report = { extension: ext, checks: [], pixels: {}, pageErrors: [] };
+const check = (name, value) => { assert.ok(value, name); report.checks.push(name); };
+try {
   await context.route(src + '/**', r => {
     const i = /\/frame-(\d)\./.exec(r.request().url());
     return r.fulfill({ contentType: 'image/svg+xml', body: i ? frame(Number(i[1])) : diagnostic && !r.request().url().includes('/art-control') ? comb : cover });
   });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const page = context.pages()[0];
   report.browser = await page.evaluate(() => navigator.userAgent);
   page.setDefaultTimeout(6000);
@@ -248,6 +241,6 @@ try {
   report.error = error.message; throw error;
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify(report, null, 2));
-  await context.close(); rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
+  await close();
 }
 console.log(`${report.checks.length} checks passed`);

@@ -1,15 +1,14 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { launchExtension } from './harness.mjs';
 
 const out=resolve('delivery/search-glass-live');mkdirSync(out,{recursive:true});
-const ext=resolve(process.env.SMOKE_EXT||'dist'),results=[],errors=[];
-const ctx=await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(),'margin-native-glass-')),{channel:'chromium',headless:true,viewport:{width:1440,height:1000},locale:'zh-CN',args:[`--disable-extensions-except=${ext}`,`--load-extension=${ext}`]});
+const results=[],errors=[];
+// 直连真实 B 站搜索页：不装离线接口（mocks 留空），否则会拦掉页面请求。
+const {ctx,worker,close}=await launchExtension({name:'native-glass',viewport:{width:1440,height:1000},locale:'zh-CN',mocks:async()=>{}});
 try{
- const worker=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker');
- await worker.evaluate(()=>chrome.storage.local.set({'margin:settings':{intro:false,theme:'dark',glass:'liquid',bg:{mode:'off'}}}));
+  await worker.evaluate(()=>chrome.storage.local.set({'margin:settings':{intro:false,theme:'dark',glass:'liquid',bg:{mode:'off'}}}));
  const page=await ctx.newPage();page.on('pageerror',e=>errors.push(e.message));
  await page.goto('https://search.bilibili.com/video?keyword=lpl',{waitUntil:'domcontentloaded',timeout:30000});
  const tabs=page.locator('.search-tabs .vui_tabs--nav[data-margin-search-controls]');await tabs.waitFor({timeout:15000});
@@ -54,4 +53,4 @@ try{
  assert(width.tabs<=390&&width.sort<=390);results.push('control surfaces remain bounded in narrow viewport');await page.screenshot({path:join(out,'narrow.png')});
  writeFileSync(join(out,'report.json'),JSON.stringify({passed:results.length,results,geometry,narrow:width,pageErrors:errors,scope:'Live anonymous Bilibili search; no auth, mocks or changes to user data. Native page errors recorded separately.'},null,2));
  console.log(JSON.stringify({passed:results.length,geometry,narrow:width,pageErrors:errors}));
-}finally{await ctx.close();}
+}finally{await close();}

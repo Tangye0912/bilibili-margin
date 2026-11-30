@@ -1,21 +1,16 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
-const out=resolve(process.env.SMOKE_OUT || 'delivery/background-url');mkdirSync(out,{recursive:true});
-const ext=resolve(process.env.SMOKE_EXT || 'dist');
-const ctx=await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(),'margin-bg-url-')),{channel:'chromium',headless:true,viewport:{width:1440,height:1000},args:[`--disable-extensions-except=${ext}`,`--load-extension=${ext}`]});
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
+const out=outDir('delivery/background-url');
+const { ctx, worker, close }=await launchExtension({ name: 'bg-url' });
 const checks=[],errors=[];
 try{
- await installMocks(ctx);
  await ctx.route('https://wallpaper.test/**',async route=>{
   if(route.request().url().includes('/broken'))return route.fulfill({status:404,body:'missing'});
   if(route.request().url().includes('/slow'))await new Promise(resolve=>setTimeout(resolve,500));
   return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#6c8496"/></svg>'});
  });
- const worker=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker');
  await worker.evaluate(()=>chrome.storage.local.set({'margin:settings':{intro:false,weather:false,footprint:false,bg:{mode:'off'}}}));
  const page=await ctx.newPage();page.on('pageerror',e=>errors.push(e.message));await page.goto('https://www.bilibili.com/');
  const watch=await ctx.newPage();await watch.goto('https://www.bilibili.com/video/BV1mdxN68E7F/');await watch.locator('#margin-watch-top').waitFor();
@@ -45,5 +40,5 @@ try{
  await page.waitForFunction(()=>document.querySelector('#margin-root').shadowRoot.querySelector('.bg-img').style.backgroundImage.includes('data:image/jpeg'));
   await input.scrollIntoViewIfNeeded();await page.screenshot({path:join(out,'url-settings.png')});
  checks.push('reload persists URL and local file upload still replaces background');assert.deepEqual(errors,[]);
-}finally{await ctx.close();writeFileSync(join(out,'report.json'),JSON.stringify({checks,errors},null,2))}
+}finally{await close();writeFileSync(join(out,'report.json'),JSON.stringify({checks,errors},null,2))}
 console.log(JSON.stringify({checks}));

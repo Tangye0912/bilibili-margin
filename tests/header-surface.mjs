@@ -1,23 +1,16 @@
 // High-contrast backgrounds must not reveal a full-width header tint or blur edge.
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { installMocks } from './mocks.mjs';
+import { launchExtension, outDir } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist'), out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/header-surface');
-mkdirSync(out, { recursive: true });
+const out = outDir('tests/artifacts/header-surface');
 const baseline = process.env.HEADER_BASELINE === '1', results = [], errors = [];
-const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-header-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }), headless: true,
-  args: ['--headless=new', '--no-sandbox', `--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-  viewport: { width: 1440, height: 1000 }, locale: 'zh-CN',
-});
+const { ctx, worker: sw, close } = await launchExtension({ name: 'header',
+  args: ['--headless=new', '--no-sandbox'], viewport: { width: 1440, height: 1000 }, locale: 'zh-CN' });
 try {
-  await installMocks(ctx);
   await ctx.addInitScript(() => sessionStorage.setItem('margin:intro-played', '1'));
-  const sw = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker'), page = ctx.pages()[0];
+  const page = ctx.pages()[0];
   page.on('pageerror', e => errors.push(e.message));
   for (const theme of ['light', 'dark']) for (const glass of ['soft', 'liquid']) {
     await sw.evaluate(s => chrome.storage.local.set({ 'margin:settings': s }), { theme, glass, radius: glass === 'soft' ? 0 : 100, intro: false });
@@ -158,5 +151,5 @@ try {
   assert.deepEqual(errors, []);
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2));
-  await ctx.close();
+  await close();
 }

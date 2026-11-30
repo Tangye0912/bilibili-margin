@@ -1,17 +1,13 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { resolve, join } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const out=resolve(process.env.SMOKE_OUT||'delivery/comment-detail');mkdirSync(out,{recursive:true});
-const ext=resolve(process.env.SMOKE_EXT||'dist'),results=[],errors=[];
-const ctx=await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(),'margin-comment-detail-')),{channel:'chromium',headless:true,viewport:{width:1000,height:850},args:[`--disable-extensions-except=${ext}`,`--load-extension=${ext}`]});
+const out=outDir('delivery/comment-detail');
+const results=[],errors=[];
+const { ctx, worker, close }=await launchExtension({ name: 'comment-detail', viewport:{width:1000,height:850} });
 try{
- await installMocks(ctx);
  await ctx.route('https://www.bilibili.com/blackboard/comment-detail.html?**',r=>r.fulfill({contentType:'text/html',body:`<!doctype html><html><head><style>html,body{margin:0;background:white}body{height:550px;font:14px system-ui}.comment{background:var(--bg1,#1a1a1c);color:var(--text1,#fff);padding:24px}img{width:100px;height:100px}button{color:inherit}</style></head><body><div class="comment"><p>原生评论正文与图片</p><img alt="评论图片" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='100'%3E%3Crect fill='teal' width='100' height='100'/%3E%3C/svg%3E"><button id="reply">回复</button></div><script>window.replies=0;document.querySelector('#reply').onclick=()=>window.replies++;</script></body></html>`}));
- const worker=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker');
  await worker.evaluate(()=>chrome.storage.local.set({'margin:settings':{intro:false,theme:'dark',bg:{mode:'off'}}}));
  const page=await ctx.newPage();page.on('pageerror',e=>errors.push(e.message));
  await page.goto('https://www.bilibili.com/video/BV1mdxN68E7F/');await page.locator('#margin-watch-top .top').waitFor();
@@ -37,5 +33,5 @@ try{
  await page.screenshot({path:join(out,'light.png')});
  await page.locator('bili-comments-popup #close').click();assert.equal(await page.evaluate(()=>window.closedDetails),1);results.push('native close event remains intact');
  assert.equal(errors.length,0);results.push('no uncaught errors');
-}finally{writeFileSync(join(out,'report.json'),JSON.stringify({passed:results.length,results,errors,scope:'Loaded extension; same-origin iframe fixture follows native bili-comments-popup #wrap/#content/slot structure verified in Bilibili comment SDK. No real reply submission.'},null,2));await ctx.close();}
+}finally{writeFileSync(join(out,'report.json'),JSON.stringify({passed:results.length,results,errors,scope:'Loaded extension; same-origin iframe fixture follows native bili-comments-popup #wrap/#content/slot structure verified in Bilibili comment SDK. No real reply submission.'},null,2));await close();}
 console.log(JSON.stringify({passed:results.length,errors}));

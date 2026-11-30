@@ -1,24 +1,17 @@
 // 真实扩展后台 + 原生 video：把弹幕注入到播放器的弹幕层里，验证标记、点击跳转和误判防护。
 // 只把 B 站接口替换成离线样本；媒体用一段静音 WAV，交给浏览器真正解码和 seek。
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { join } from 'node:path';
+import { launchExtension } from './harness.mjs';
 
 const bvid = 'BV1mdxN68E7F', watch = `https://www.bilibili.com/video/${bvid}/`;
 /** 「03:20」= 200 秒，视频得比它长，否则浏览器会把 seek 夹到时长尽头 */
 const seconds = 300;
-const dir = mkdtempSync(join(tmpdir(), 'margin-danmaku-test-'));
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const ctx = await chromium.launchPersistentContext(dir, {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, viewport: { width: 1440, height: 900 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--autoplay-policy=no-user-gesture-required'],
+const { ctx, worker, seed: settings, close } = await launchExtension({
+  name: 'danmaku-test', viewport: { width: 1440, height: 900 },
+  args: ['--autoplay-policy=no-user-gesture-required'], override: () => null,
 });
 try {
-  await installMocks(ctx, () => null);
   await ctx.addInitScript(() => sessionStorage.setItem('margin:intro-played', '1'));
   // 五分钟静音 WAV，浏览器真正解码、播放并 seek，不覆盖媒体属性或事件。
   const wav = Buffer.alloc(44 + seconds * 8000 * 2);
@@ -34,14 +27,9 @@ try {
   });
   const page = ctx.pages()[0];
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
-  const sw = ctx.serviceWorkers()[0] ?? await ctx.waitForEvent('serviceworker');
-  const settings = (patch) => sw.evaluate(async (p) => {
-    const current = (await chrome.storage.local.get('margin:settings'))['margin:settings'] ?? {};
-    await chrome.storage.local.set({ 'margin:settings': { ...current, ...p } });
-  }, patch);
   // 不写 danmakuAirborne，验证新装与旧设置默认关闭。
   await settings({ bg: { mode: 'off' }, intro: false });
-  const stored = await sw.evaluate(async () => (await chrome.storage.local.get('margin:settings'))['margin:settings'] ?? {});
+  const stored = await worker.evaluate(async () => (await chrome.storage.local.get('margin:settings'))['margin:settings'] ?? {});
   assert.equal(stored.danmakuAirborne, undefined, '测试前置不该预写这个开关');
   await page.goto(watch, { waitUntil: 'domcontentloaded' });
   await page.locator('#margin-watch-top header.top').waitFor();
@@ -176,8 +164,5 @@ try {
   assert.deepEqual(errors, []);
   console.log('PASS remounted layers and SPA route changes clean old marks and recover');
 } finally {
-  await ctx.close();
-  assert.equal(dirname(dir), resolve(tmpdir()));
-  assert.ok(basename(dir).startsWith('margin-danmaku-test-'));
-  rmSync(dir, { recursive: true, force: true });
+  await close();
 }

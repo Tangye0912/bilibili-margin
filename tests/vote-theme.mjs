@@ -1,13 +1,9 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/vote-theme');
-mkdirSync(out, { recursive: true });
+const out = outDir('tests/artifacts/vote-theme');
 const results = [], errors = [];
 // The native H5 vote page has its own white #bp-app and a white button reset.
 // Scoped result selectors and theme classes match vote.addea78b.css.
@@ -29,15 +25,10 @@ ${[47,7,46].map((n,i)=>`<div class="option-li ${i===0?'is-max':''}" data-v-7e028
 </div><p class="desc">投票结束后展示结果</p><div class="vote-extra"></div></section></div></div>
 <button id="unrelated">普通原站按钮</button><script>window.voteClicks=0;window.frameState='retained';document.querySelector('.percentage-bar').onclick=()=>window.voteClicks++;</script>
 </body></html>`;
-const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-vote-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, viewport: { width: 1280, height: 1000 },
-  args: ['--headless=new', '--no-sandbox', `--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
+const { ctx, worker, close } = await launchExtension({ name: 'vote', viewport: { width: 1280, height: 1000 },
+  args: ['--headless=new', '--no-sandbox'] });
 try {
-  await installMocks(ctx);
   await ctx.route(/https:\/\/(?:t|www)\.bilibili\.com\/vote\/h5\/index\//, route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: html }));
-  const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
   const page = await ctx.newPage();
   page.on('pageerror', e => errors.push(e.message));
   const inspect = async () => page.evaluate(() => {
@@ -112,5 +103,5 @@ try {
   console.log('PASS vote themes on both hosts, live switching, late CSS, native clicks and progress values');
 } finally {
   writeFileSync(join(out,'results.json'),JSON.stringify({results,errors},null,2));
-  await ctx.close();
+  await close();
 }

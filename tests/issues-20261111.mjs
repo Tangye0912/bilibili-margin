@@ -1,16 +1,9 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { resolve, join } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist'), out = resolve(process.env.SMOKE_OUT || 'delivery/issues-0.6.40');
-mkdirSync(out, { recursive: true });
-const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-issues-1111-')), {
-  channel: 'chromium', headless: true, viewport: { width: 1440, height: 1100 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
+const out = outDir('delivery/issues-0.6.40');
 const results = [], errors = [], requests = [];
 let liveFails = true, liveRequests = 0;
 const live = i => ({ mid: 200 + i, uname: `正在直播 ${i}`, face: 'https://i0.hdslb.com/bfs/mock/avatar.jpg', title: `直播标题 ${i}`, room_id: 1000 + i });
@@ -18,8 +11,7 @@ const pinned = { rpid_str: '900001234567890123', mid: 2, member: { mid: 2, uname
 const reply = (id, mid, text) => ({ rpid_str: id, mid, member: { mid, uname: '动态作者', avatar: '' }, content: { message: text } });
 const folder = (id, mid = 1) => ({ id, mid, title: `${mid === 1 ? '本人' : '他人'}私密收藏夹`, attr: 3, media_count: 1 });
 const check = async (name, run) => { await run(); results.push({ name, passed: true }); console.log(`PASS ${name}`); };
-try {
-  await installMocks(ctx, async url => {
+const { ctx, worker, close } = await launchExtension({ name: 'issues-1111', viewport: { width: 1440, height: 1100 }, override: async url => {
     const u = new URL(url), p = u.pathname; requests.push(p);
     if (p.includes('/fav/folder/info')) {
       const id = Number(u.searchParams.get('media_id'));
@@ -32,8 +24,8 @@ try {
     if (p.endsWith('/feed/all')) return { code: 0, data: { items: [{ id_str: '6001', type: 'DYNAMIC_TYPE_WORD', basic: { comment_type: 17, comment_id_str: '6001' }, modules: { module_author: { mid: 2, name: '动态作者', face: '', pub_ts: Math.floor(Date.now() / 1000) }, module_dynamic: { desc: { text: '评论标识回归' } }, module_stat: { comment: { count: 2 }, like: { count: 0 }, forward: { count: 0 } } } }], has_more: false, offset: '' } };
     if (p === '/x/v2/reply') return { code: 0, data: { top_replies: [pinned], upper: { top: pinned, mid: 2 }, replies: [pinned, reply('102', 3, '同名普通评论')], page: { size: 8, count: 2 } } };
     if (p === '/x/v2/reply/reply') return { code: 0, data: { replies: [reply('103', 2, '作者楼中楼')], page: { size: 10, count: 1 } } };
-  });
-  const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
+} });
+try {
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': { intro: false, theme: 'dark', glass: 'liquid', bg: { mode: 'off' }, weather: false, footprint: false } }));
   const page = await ctx.newPage(); page.on('pageerror', e => errors.push(e.message)); page.setDefaultTimeout(8000);
   await check('本人私密夹深链留在映间，内容可读且不改为公开', async () => {
@@ -116,5 +108,5 @@ try {
   assert.deepEqual(errors, []);
 } finally {
   writeFileSync(join(out, 'report.json'), JSON.stringify({ results, errors, liveRequests, scope: 'Isolated built extension; all Bilibili HTTP mocked, no real private content read or modified.' }, null, 2));
-  await ctx.close();
+  await close();
 }

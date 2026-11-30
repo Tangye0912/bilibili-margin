@@ -1,23 +1,14 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { resolve, join } from 'node:path';
-import { apiBody, installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { apiBody } from './mocks.mjs';
+import { launchExtension, outDir } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/space-favorite-actions');
-mkdirSync(out, { recursive: true });
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-space-fav-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, viewport: { width: 1440, height: 1000 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
+const out = outDir('tests/artifacts/space-favorite-actions');
 const checks = [], posts = [], folderRequests = [];
 let fail = false, hold = false, release;
 const folder = (id, mid = 1, attr = 0) => ({ id, mid, title: `收藏夹 ${id}`, media_count: 2, attr, cover: '' });
-try {
-  await installMocks(context, url => {
+const { ctx: context, worker, close } = await launchExtension({ name: 'space-fav', override: url => {
     const u = new URL(url), p = u.pathname;
     if (p.includes('/fav/folder/info')) return { code: 0, data: folder(Number(u.searchParams.get('media_id')), u.searchParams.get('media_id') === '203' ? 2 : 1, u.searchParams.get('media_id') === '103' ? 1 : 0) };
     if (p.includes('/fav/folder/created/list')) {
@@ -31,13 +22,13 @@ try {
       response.data.medias = response.data.medias.slice(0, 2).map((v, i) => ({ ...v, id: 1000 + i }));
       return response;
     }
-  });
+} });
+try {
   await context.route('**/x/v3/fav/resource/{move,copy,batch-del}', async route => {
     posts.push({ url: route.request().url(), body: Object.fromEntries(new URLSearchParams(route.request().postData())) });
     if (hold) await new Promise(resolve => { release = resolve; });
     await route.fulfill({ json: fail ? { code: -400, message: '测试操作失败' } : { code: 0 }, headers: { 'access-control-allow-origin': 'https://space.bilibili.com', 'access-control-allow-credentials': 'true' } });
   });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': { intro: false, theme: 'dark', bg: { mode: 'off' }, weather: false, footprint: false } }));
   const page = await context.newPage();
   page.on('dialog', dialog => dialog.accept());
@@ -108,7 +99,7 @@ try {
   await page.screenshot({ path: join(out, 'light-1024.png') });
   checks.push('light theme and narrower desktop keep actions in bounds');
 } finally {
-  await context.close();
+  await close();
   writeFileSync(join(out, 'results.json'), JSON.stringify({ checks, posts, folderRequests }, null, 2));
 }
 console.log(JSON.stringify({ checks }));

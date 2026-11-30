@@ -1,31 +1,28 @@
 import { draftValue, selectDraftText } from './message-draft.mjs';
 // All traffic is mocked; no files or messages are sent to real Bilibili accounts.
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { installMocks } from './mocks.mjs';
+import { launchExtension, outDir } from './harness.mjs';
 
-const ext=resolve(process.env.SMOKE_EXT||'dist'),out=resolve(process.env.SMOKE_OUT||'tests/artifacts/message-media');mkdirSync(out,{recursive:true});
-const ctx=await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(),'margin-media-')),{...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'chromium'}),headless:true,args:['--headless=new','--no-sandbox',`--disable-extensions-except=${ext}`,`--load-extension=${ext}`],viewport:{width:1440,height:1000},locale:'zh-CN'});
+const out=outDir('tests/artifacts/message-media');
 const results=[],sent=[],attempts=[];let uploads=0,emojiLoads=0,failUpload=false,failImage=false,failText=false,releaseUpload,holdHistory=false,releaseHistory;
 let failImageAt = 0, holdSend = false, releaseSend;
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jC1cAAAAASUVORK5CYII=','base64');
 const file={name:'test.png',mimeType:'image/png',buffer:png};
 const emotes=[{text:'[tv_doge]',uri:'https://i0.hdslb.com/bfs/emote/doge.png',gif_url:'https://i0.hdslb.com/bfs/emote/doge.gif'}];
+const quickReply = { msg_source: 8, sender_uid: 101, msg_type: 1, content: JSON.stringify({ content: '你好，这是自动回复' }), timestamp: 1, msg_key: '9000', msg_seqno: 1 };
+const regularMessage = { ...quickReply, msg_source: 0, content: JSON.stringify({ content: '普通消息' }), msg_key: '9001', msg_seqno: 2 };
+const { ctx, worker: sw, close }=await launchExtension({ name:'media', args:['--headless=new','--no-sandbox'], viewport:{width:1440,height:1000}, locale:'zh-CN', override: raw => {
+  if (new URL(raw).pathname.endsWith('/get_sessions')) return { code: 0, data: { session_list: [
+    { talker_id: 101, session_type: 1, last_msg: quickReply },
+    { talker_id: 102, session_type: 1, last_msg: regularMessage },
+  ] } };
+} });
 const page=ctx.pages()[0];const errors=[];page.on('pageerror',e=>errors.push(e.message));
 async function json(route,body){await route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':route.request().headers().origin||'https://message.bilibili.com','access-control-allow-credentials':'true'},body:JSON.stringify(body)});}
 async function check(name,fn){await fn();results.push(name);console.log('PASS '+name);}
 try{
-  const quickReply = { msg_source: 8, sender_uid: 101, msg_type: 1, content: JSON.stringify({ content: '你好，这是自动回复' }), timestamp: 1, msg_key: '9000', msg_seqno: 1 };
-  const regularMessage = { ...quickReply, msg_source: 0, content: JSON.stringify({ content: '普通消息' }), msg_key: '9001', msg_seqno: 2 };
-  await installMocks(ctx, raw => {
-    if (new URL(raw).pathname.endsWith('/get_sessions')) return { code: 0, data: { session_list: [
-      { talker_id: 101, session_type: 1, last_msg: quickReply },
-      { talker_id: 102, session_type: 1, last_msg: regularMessage },
-    ] } };
-  });
   await ctx.route('**/x/emote/user/panel/web?*',async route=>{emojiLoads++;await json(route,{code:0,data:{packages:[{id:1,text:'小电视',emote:emotes.map(e=>({text:e.text,url:e.gif_url,flags:{unlocked:true}}))},{id:2,text:'颜文字',emote:[{text:'[开心]',url:'https://i0.hdslb.com/happy.png'}]}]}});});
   await ctx.route('**/fetch_session_msgs?*',async route=>{
     const talker=Number(new URL(route.request().url()).searchParams.get('talker_id'));
@@ -48,7 +45,7 @@ try{
     if (holdSend) { holdSend = false; await new Promise(resolve => { releaseSend = resolve; }); }
     await json(route,{code:0,data:{msg_key:String(sent.length)}});
   });
-  const sw=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker');await sw.evaluate(()=>chrome.storage.local.set({'margin:settings':{theme:'dark',intro:false}}));
+  await sw.evaluate(()=>chrome.storage.local.set({'margin:settings':{theme:'dark',intro:false}}));
   await ctx.addInitScript(()=>sessionStorage.setItem('margin:intro-played','1'));
   await page.goto('https://message.bilibili.com/#/whisper',{waitUntil:'domcontentloaded'});
   const sessions=page.locator('#margin-root .wh-s');await sessions.first().click();
@@ -187,4 +184,4 @@ try{
     }
   });
   assert.deepEqual(errors,[]);
-}finally{writeFileSync(join(out,'results.json'),JSON.stringify({results,sent,attempts,uploads,errors,scope:'offline mocked requests only'},null,2));await ctx.close();}
+}finally{writeFileSync(join(out,'results.json'),JSON.stringify({results,sent,attempts,uploads,errors,scope:'offline mocked requests only'},null,2));await close();}

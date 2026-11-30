@@ -67,3 +67,27 @@
 ## 下一轮（round 2）候选
 
 按价值 ÷ 风险排序：T-B5-1 `tests/harness.mjs` + 110 个冒烟测试迁移；T-B4-3 `sheet.ts` / `settings-page.ts` 分叉合并；T-B4-2 `pages.css:1-16` 重复令牌块；T-B4-4 `ids.ts`；T-B4-6 图标去重；T-B2-5 `HEAD_ITEMS`；T-B3-5 格式化助手归一（需确认 Q-3）；T-B4-5 `useDismiss()`。
+
+### Batch 4 — UI 层（round 2）
+
+| 步骤 | 内容 | 验证 |
+| --- | --- | --- |
+| 1 | `content/ids.ts`：8 个挂载点 id + `MOUNTED_SELECTOR` / `KEYBOARD_HOSTS`；main / native-filter / watch-search-keys / app / detail / shell / watch 改用常量 | tsc ✓ |
+| 2 | 删除 `pages.css` 开头与 `watch.css` 逐字相同的 16 行令牌块（两者总是先后注入同一 `<style>`，第二份是 no-op） | button-motion ✓（search-controls 在 main 上同样失败，孤儿测试） |
+| 3 | `sheet.ts` 新增 `createSheetLayer()` + `closeButton()`；`createSheet` 建在其上；`settings-page.ts` 删除分叉的模态逻辑（遮罩 / inert / 焦点陷阱 / 关闭），用 `afterOpen` / `beforeClose` 钩子保留搜索复位与指示器清理 | settings-page / settings-dependencies / reliability / lightbox / favorites-loading / drawers ✓ |
+| 4 | `content/native-mode.ts`：`returnToNative()` 替换 5 份 `sessionStorage.setItem + reload`；`offBySession()` / `takeOffReason()` / `markOff()` 替换 main.ts 裸读写；`restoreNative` 加"标记写不进去就不刷新"防无限重载 | page-redesign / live-home-theme / smoke ✓ |
+| 5 | `HEAD_ITEMS` 类型化顶栏入口名；`headHide` / `headOrder` 用保留顺序的 `orderedEnumList` 校验；`SITE_LINKS` 以 `satisfies HeadItem[]` 锁定 | 新增 1 用例；header-feedback / hover-list-feedback ✓ |
+| 6 | 独立复审（review-b4）：无行为回归；采纳 `restoreNative` 防重载守卫、删除未使用的 `closeButton` 参数与接口字段 | 复审后 tsc / vitest 482 / check:arch / build / settings-page / reliability / page-redesign ✓ |
+
+决定放弃：T-B4-6 图标去重（stroke-width 差异是刻意的）、T-B4-7 `takeover.css` 搬迁（并入 styles 会扩大注入范围）。
+
+### Batch 5 — 测试 harness 与解析助手（round 2）
+
+| 步骤 | 内容 | 验证 |
+| --- | --- | --- |
+| 1 | `tests/harness.mjs`：`launchExtension({ name, viewport, locale, args, deviceScaleFactor, colorScheme, executablePath, optionalWorker, profile, override, mocks })` → `{ ctx, worker, seed, close, profile }`，`outDir`、`extDir`；临时 profile 由 harness 清理（重试 + 尽力而为），worker 拿不到时也关闭浏览器 | 1 个手工迁移验证后并行 4 组委托迁移 |
+| 2 | 110 个 Chromium 冒烟测试迁移到 harness（2 个 Firefox fixture 测试不适用）；每个迁移后的测试都实际运行并通过（含 4 个性能测试串行跑） | 110/110 exit 0；`search-controls` 在 main 上同样失败（孤儿测试，Q-4） |
+| 3 | `content/parse.ts` → `shared/parse.ts`，新增 `parseCount`（开头必须是数字，否则 0）与 `parseClock`（宽松时长）；删除 rank.ts / space.ts / app-feed.ts 的 3 份 parseCount 与 2 份时长解析 | `tests/unit/parse.test.ts` |
+| 4 | 独立复审（review-b5，自动比对 110 个文件的新旧启动选项 + 14 个逐行 diff）：迁移忠实；修复 harness 3 处健壮性问题（worker 查找失败不关浏览器、`rmSync` 无重试、feed-preferences 的 `close()` 遮蔽真实错误）、update-notice 从 `extDir()` 读 manifest、`parseCount` 改为锚定匹配以保持 app-feed 旧语义 | 复审后 7 个冒烟 + tsc / vitest 484 / check:arch / build ✓ |
+
+已知的刻意偏差（记录在案）：原来硬编码 `delivery/…` 的测试现在尊重 `SMOKE_OUT`；原来 `launchPersistentContext('')` 无 viewport 的测试显式传 Playwright 默认 1280×720；`reducedMotion: 'no-preference'` / `acceptDownloads: true` 作为 Playwright 默认值删除；原来只认 `channel:'chromium'` 的测试现在也认 `CHROMIUM_PATH`（CI 未设置该变量，无影响）。

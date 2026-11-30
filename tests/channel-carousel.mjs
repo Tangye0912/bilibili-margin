@@ -1,26 +1,19 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/channel-carousel');
-mkdirSync(out, { recursive: true });
-const extension = resolve(process.env.SMOKE_EXT || 'dist'), results = [], errors = [];
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-channel-carousel-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, args: ['--headless=new', '--no-sandbox', `--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
-  viewport: { width: 1440, height: 900 }, locale: 'zh-CN',
+const out = outDir('tests/artifacts/channel-carousel');
+const results = [], errors = [];
+const { ctx: context, worker, close } = await launchExtension({
+  name: 'channel-carousel', args: ['--headless=new', '--no-sandbox'], viewport: { width: 1440, height: 900 }, locale: 'zh-CN',
 });
 try {
-  await installMocks(context);
   await context.route('https://www.bilibili.com/c/**', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><head><meta charset="utf-8"><style>
     body{margin:0}.channel-page{padding:110px 60px 0}.head-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}.channel-carousel{grid-column:span 2;height:240px}.card{height:240px;background:#999;border-radius:12px}
   </style></head><body><div id="app"><main class="channel-page"><div class="head-cards"><div class="banner-carousel channel-carousel"><div class="vui_carousel"><div class="vui_carousel__slides">
     ${[4, 0, 1, 2, 3, 4, 0].map(i => `<div class="vui_carousel__slide"><div class="banner-carousel__item" data-index="${i}"><a class="cover-wrap" href="https://www.bilibili.com/video/BV1mcc${i}/" target="_blank"><img src="https://i0.hdslb.com/cover-${i}.jpg" alt="推荐视频 ${i}"></a></div></div>`).join('')}
     </div></div></div><div class="card">分区内容</div><div class="card">分区内容</div></div></main></div></body></html>` }));
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const settings = patch => worker.evaluate(async patch => {
     const current = (await chrome.storage.local.get('margin:settings'))['margin:settings'] ?? {};
     await chrome.storage.local.set({ 'margin:settings': { ...current, ...patch } });
@@ -79,4 +72,4 @@ try {
   assert.equal(await page.locator('.m-channel-carousel').count(), 0);
   assert.equal(await page.locator('.channel-carousel').isVisible(), true);
   assert.deepEqual(errors, []);
-} finally { writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2)); await context.close(); }
+} finally { writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2)); await close(); }

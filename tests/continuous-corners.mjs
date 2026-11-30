@@ -1,24 +1,16 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { resolve, join } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const ext=resolve(process.env.SMOKE_EXT || 'dist'),out=resolve(process.env.SMOKE_OUT || 'delivery/continuous-corners');
-mkdirSync(out,{recursive:true});
-const context=await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(),'margin-corners-')),{
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless:true,viewport:{width:1440,height:1000},args:[`--disable-extensions-except=${ext}`,`--load-extension=${ext}`],
-});
+const out=outDir('delivery/continuous-corners');
+const {ctx:context,worker,close}=await launchExtension({name:'corners'});
 const results=[];
 const shape=locator=>locator.evaluate(el=>getComputedStyle(el).getPropertyValue('corner-shape').trim());
 const check=(name,value)=>{assert.ok(value,name);results.push(name);};
 const squircle=value=>['squircle','superellipse(2)'].includes(value);
 const round=value=>['round','superellipse(1)'].includes(value);
 try{
-  await installMocks(context);
-  const worker=context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   await worker.evaluate(()=>chrome.storage.local.set({'margin:settings':{intro:false,theme:'dark',bg:{mode:'off'}}}));
   const page=await context.newPage();
   await page.goto('https://www.bilibili.com/',{waitUntil:'domcontentloaded'});
@@ -61,6 +53,6 @@ try{
   check('native hit testing follows the continuous silhouette',!geometry.circular && geometry.continuous);
 }finally{
   writeFileSync(join(out,'report.json'),JSON.stringify({passed:results.length,results,scope:'Full extension loaded in isolated Chromium; native shapes, setting radii, preserved circles/capsules, popup and hit-test geometry.'},null,2));
-  await context.close();
+  await close();
 }
 console.log(JSON.stringify({passed:results.length}));

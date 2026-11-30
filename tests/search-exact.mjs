@@ -1,27 +1,18 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, mkdtempSync } from 'node:fs';
-import { resolve, join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { chromium } from 'playwright';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const out = resolve(process.env.SMOKE_OUT || 'delivery/search-tests');
-mkdirSync(out, { recursive: true });
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
+const out = outDir('delivery/search-tests');
 const target = 'JavaScript 闭包是什么？使用闭包的原因｜JS 教程';
 const ids = ['BV1CoxY6YE4y', 'BV1111111111', 'BV1kuxM6bE2A'];
 const card = (id, title) => `<div class="video-list-item col_3"><div class="bili-video-card"><a href="https://www.bilibili.com/video/${id}/"><div class="bili-video-card__image"><img src="https://i0.hdslb.com/bfs/archive/${id}.jpg"></div><h3 class="bili-video-card__info--tit">${title}</h3></a><a href="https://space.bilibili.com/2"><span class="bili-video-card__info--author">测试作者</span></a><span class="bili-video-card__stats__duration">10:00</span><span class="bili-video-card__stats--item">1.2万</span><button class="original-action">原生操作</button></div></div>`;
 const fixture = () => `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>.search-page-video{max-width:1300px;margin:auto}.video-list{display:flex}.video-list-item{width:30%}img{width:100%}</style></head><body><div id="app"><div class="search-content"><div class="search-conditions"><button id="native-latest">最新发布</button></div><div class="search-page-video"><div class="video-list">${card(ids[0], '其他教程与介绍')}${card(ids[1], 'JavaScript 闭包部分匹配')}${card(ids[2], target)}</div><div class="vui_pagenation"><button id="native-next">下一页</button></div></div></div></div><script>window.nativeClicks=0;document.querySelectorAll('.original-action').forEach(el=>el.addEventListener('click',()=>window.nativeClicks++));window.originalList=document.querySelector('.video-list');window.originalCards=[...window.originalList.children];</script></body></html>`;
 const errors = [], results = [];
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-search-exact-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-  viewport: { width: 1440, height: 1000 }, locale: 'zh-CN',
-});
+const { ctx: context, worker, close } = await launchExtension({ name: 'search-exact', locale: 'zh-CN' });
 const check = (name, value) => { assert.ok(value, name); results.push(name); };
 const viewIds = page => page.locator('#margin-search-exact-results > li').evaluateAll(nodes => nodes.map(n => n.dataset.bvid));
 try {
-  await installMocks(context);
   await context.route('https://search.bilibili.com/**', async route => {
     if (route.request().url().endsWith('/parser-delay.js')) {
       await new Promise(resolve => setTimeout(resolve, 1200));
@@ -31,7 +22,6 @@ try {
       ? fixture().replace('</head>', '<script src="/parser-delay.js"></script></head>') : fixture();
     return route.fulfill({ contentType: 'text/html; charset=utf-8', body });
   });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': { intro: false, wide: false, autoWeb: false, bg: { mode: 'off' }, theme: 'light' } }));
   const page = await context.newPage(); page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error' && message.text().includes('[MARGIN] 搜索试用加载失败')) errors.push(message.text()); });
@@ -105,6 +95,6 @@ try {
   check('no uncaught extension/page errors', errors.length === 0);
 } finally {
   writeFileSync(join(out, 'report.json'), JSON.stringify({ passed: results.length, results, errors, scope: 'Loaded full extension in isolated Chromium; native-shaped fixtures. Live native-page validation is recorded separately.' }, null, 2));
-  await context.close();
+  await close();
 }
 console.log(JSON.stringify({ passed: results.length, errors }));

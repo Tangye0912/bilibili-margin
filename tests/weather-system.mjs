@@ -1,21 +1,14 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { apiBody, installMocks } from './mocks.mjs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { apiBody } from './mocks.mjs';
+import { extDir, launchExtension, outDir } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist'), out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/weather-system');
-mkdirSync(out, { recursive: true });
-const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-weather-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, viewport: { width: 1440, height: 1000 }, locale: 'zh-CN',
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
+const out = outDir('tests/artifacts/weather-system'), ext = extDir();
+const { ctx, worker, seed, close } = await launchExtension({ name: 'weather', locale: 'zh-CN' });
 const results = [], errors = [], requests = [], forecasts = [];
 let ipFails = true, forecastFails = false, ips = 0, ipDelay = 0;
 try {
-  await installMocks(ctx);
   await ctx.route('https://ipwho.is/**', async route => {
     ips++; if (ipDelay) await new Promise(resolve => setTimeout(resolve, ipDelay));
     await route.fulfill({ status: ipFails ? 503 : 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ success: true, city: 'Shanghai', latitude: 31.23, longitude: 121.47 }) }).catch(() => {});
@@ -25,8 +18,6 @@ try {
     return route.fulfill({ status: forecastFails ? 503 : 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(apiBody(url)) });
   });
   ctx.on('request', request => requests.push(request.url()));
-  const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
-  const seed = patch => worker.evaluate(async patch => { const s = (await chrome.storage.local.get('margin:settings'))['margin:settings']; await chrome.storage.local.set({ 'margin:settings': { ...s, ...patch } }); }, patch);
   const state = () => worker.evaluate(async () => (await chrome.storage.local.get('margin:weather-location-v2'))['margin:weather-location-v2']);
   await seed({ intro: false, theme: 'dark', weather: false, footprint: true, privacyExternal: false, bg: { mode: 'off' }, reduceMotion: true });
   const page = await ctx.newPage(); page.on('pageerror', e => errors.push(e.message));
@@ -90,4 +81,4 @@ try {
   await page.locator('.wx').screenshot({ path: join(out, 'success-light.png') });
   assert.equal(ips, 2); assert.deepEqual(errors, []);
   console.log(JSON.stringify({ passed: results.length, results, ips, forecasts }));
-} finally { writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors, ips, forecasts }, null, 2)); await ctx.close(); }
+} finally { writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors, ips, forecasts }, null, 2)); await close(); }

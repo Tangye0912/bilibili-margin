@@ -1,29 +1,20 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const extension = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/message-sync');
-mkdirSync(out, { recursive: true });
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-message-sync-')), {
-  headless: true, ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`], viewport: { width: 1440, height: 1000 },
-});
+const out = outDir('tests/artifacts/message-sync');
 let unread = 3, ackFails = true, ackCalls = 0, unreadCalls = 0;
-const errors = [], results = [];
-try {
-  await installMocks(context, raw => {
+const { ctx: context, worker, close } = await launchExtension({ name: 'message-sync', override: raw => {
     const path = new URL(raw).pathname;
     if (path.endsWith('msgfeed/unread')) { unreadCalls++; return { code: 0, data: { reply: 0, at: 0, like: 0, sys_msg: 0 } }; }
     if (path.endsWith('single_unread')) return { code: 0, data: { follow_unread: unread, unfollow_unread: 0 } };
     if (path.endsWith('get_sessions')) return { code: 0, data: { session_list: [{ talker_id: 991001, session_type: 1, unread_count: 3, session_ts: 1000, last_msg: { msg_type: 1, content: '{"content":"待阅读消息"}' } }] } };
     if (path.endsWith('fetch_session_msgs')) return { code: 0, data: { messages: [{ sender_uid: 991001, msg_type: 1, content: '{"content":"待阅读消息"}', msg_seqno: 10, msg_key: 'k', timestamp: 1000 }] } };
     if (path.endsWith('update_ack')) { ackCalls++; if (ackFails) return { code: -1, message: 'rejected' }; unread = 1; return { code: 0 }; }
-  });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+} });
+const errors = [], results = [];
+try {
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': { intro: false, theme: 'dark', msgRemind: true, bg: { mode: 'off' } } }));
   const home = context.pages()[0];
   const watch = await context.newPage();
@@ -66,5 +57,5 @@ try {
   console.log(JSON.stringify({ results, ackCalls, unreadCalls }));
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify({ results, ackCalls, unreadCalls, errors }, null, 2));
-  await context.close();
+  await close();
 }

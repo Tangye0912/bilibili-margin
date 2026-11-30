@@ -1,23 +1,15 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { resolve, join } from 'node:path';
-import { installMocks } from './mocks.mjs';
-const ext = resolve(process.env.SMOKE_EXT || 'dist'), out = resolve(process.env.SMOKE_OUT || 'delivery/issues-0.6.33');
-mkdirSync(out, { recursive: true });
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
+const out = outDir('delivery/issues-0.6.33');
 const results = [], errors = [], removals = [], recalls = [];
 let removeFail = true, recallFail = true, recalled = false;
 const now = Math.floor(Date.now() / 1000), key = '900001234567890123';
-const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-nov10-')), {
-  channel: 'chromium', headless: true, viewport: { width: 1440, height: 1000 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
 const check = async (name, run) => { try { await run(); results.push({ name, passed: true }); }
   catch (e) { results.push({ name, passed: false, error: e.message }); } console.log(JSON.stringify(results.at(-1))); };
 const medias = [1, 2].map(id => ({ id, bvid: `BVfixture${id}`, type: 2, attr: 0, title: `测试视频 ${id}`, cover: 'https://i0.hdslb.com/mock.jpg', upper: { mid: 2, name: '测试UP' }, cnt_info: { play: 100 } }));
-try {
-  await installMocks(ctx, url => {
+const { ctx, worker, close } = await launchExtension({ name: 'nov10', override: url => {
     if (url.includes('fav/folder/created/list')) return { code: 0, data: { list: [{ id: 101, title: '我的收藏夹', media_count: 2, attr: 0 }] } };
     if (url.includes('fav/resource/list')) return { code: 0, data: { medias, has_more: false } };
     if (url.includes('fav/folder/collected/list')) return { code: 0, data: { list: [{ id: 301, title: '订阅合集', media_count: 2, type: 21 }], has_more: false } };
@@ -28,7 +20,9 @@ try {
       { sender_uid: 2, msg_type: 1, content: '{"content":"对方消息"}', timestamp: now, msg_key: '900002' },
       { sender_uid: 1, msg_type: 1, content: '{"content":"已过期消息"}', timestamp: now - 300, msg_key: '900003' },
     ] } };
-  });
+  },
+});
+try {
   const respond = (r, json) => r.fulfill({ json, headers: { 'access-control-allow-origin': r.request().headers().origin || 'https://www.bilibili.com', 'access-control-allow-credentials': 'true' } });
   await ctx.route('**/x/v3/fav/resource/batch-del', async r => {
     removals.push(Object.fromEntries(new URLSearchParams(r.request().postData())));
@@ -40,7 +34,6 @@ try {
     await respond(r, recallFail ? { code: -1, message: '模拟撤回失败' } : { code: 0, data: {} });
   });
   await ctx.addCookies([{ name: 'bili_jct', value: 'fixture-csrf', domain: '.bilibili.com', path: '/' }]);
-  const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': { intro: false, theme: 'dark', glass: 'liquid', bg: { mode: 'off' } } }));
   const page = await ctx.newPage(); page.on('pageerror', e => errors.push(e.message));
   await page.goto('https://www.bilibili.com/'); await page.locator('#margin-root .top').waitFor(); await page.evaluate(() => dispatchEvent(new Event('margin:open-fav')));
@@ -103,6 +96,6 @@ try {
   assert.deepEqual(errors, []);
 } finally {
   writeFileSync(join(out, 'report.json'), JSON.stringify({ results, errors, removals, recalls, scope: 'Actual built extension, local mocked APIs only; no real favorites removed or messages recalled.' }, null, 2));
-  await ctx.close();
+  await close();
 }
 if (results.some(r => !r.passed) || errors.length) process.exitCode = 1;

@@ -1,24 +1,13 @@
 // The native share count reserves 56px for its hover label. The capsule should fit both states.
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { installMocks } from './mocks.mjs';
+import { launchExtension, outDir } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/watch-share');
-mkdirSync(out, { recursive: true });
+const out = outDir('tests/artifacts/watch-share');
 const results = [];
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-share-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true,
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-  viewport: { width: 1440, height: 900 }, locale: 'zh-CN',
-});
+const { ctx: context, worker, close } = await launchExtension({ name: 'share', viewport: { width: 1440, height: 900 }, locale: 'zh-CN' });
 try {
-  await installMocks(context);
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const page = context.pages()[0];
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': { intro: false, theme: 'light', wide: false } }));
   await page.goto('https://www.bilibili.com/video/BV1mdxN68E7F/', { waitUntil: 'domcontentloaded' });
@@ -63,5 +52,5 @@ try {
   console.log(JSON.stringify(results));
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify(results, null, 2));
-  await context.close();
+  await close();
 }

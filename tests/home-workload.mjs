@@ -1,31 +1,23 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks, apiBody } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { apiBody } from './mocks.mjs';
+import { launchExtension, outDir } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/home-workload');
-mkdirSync(out, { recursive: true });
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-workload-')), {
-  channel: 'chromium', headless: true, viewport: { width: 1440, height: 1000 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
+const out = outDir('tests/artifacts/home-workload');
 let calls = 0, fresh = false;
 const results = [], errors = [];
 const baseline = process.env.PERF_BASELINE === '1';
+const { ctx: context, worker, close } = await launchExtension({ name: 'workload', override: (url) => {
+  if (!url.includes('/feed/rcmd')) return null;
+  calls++;
+  const response = apiBody(url);
+  response.data.item = response.data.item.slice(0, 6).map((video, index) => ({
+    ...video, bvid: `BV${String((fresh ? calls : 0) * 100 + index).padStart(10, '0')}`,
+  }));
+  return response;
+} });
 try {
-  await installMocks(context, url => {
-    if (!url.includes('/feed/rcmd')) return null;
-    calls++;
-    const response = apiBody(url);
-    response.data.item = response.data.item.slice(0, 6).map((video, index) => ({
-      ...video, bvid: `BV${String((fresh ? calls : 0) * 100 + index).padStart(10, '0')}`,
-    }));
-    return response;
-  });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': {
     intro: false, weather: false, footprint: false, bg: { mode: 'off' }, reduceMotion: true,
   } }));
@@ -97,5 +89,5 @@ try {
   assert.deepEqual(errors, []);
 } finally {
   writeFileSync(join(out, 'report.json'), JSON.stringify({ results, errors, scope: 'Built extension with duplicate fixtures and simulated document visibility in its isolated world.' }, null, 2));
-  await context.close();
+  await close();
 }

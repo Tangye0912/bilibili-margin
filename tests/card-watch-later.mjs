@@ -1,34 +1,28 @@
 import assert from 'node:assert/strict';
-import { resolve } from 'node:path';
-import { chromium } from 'playwright';
-import { apiBody, installMocks } from './mocks.mjs';
+import { apiBody } from './mocks.mjs';
+import { launchExtension } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const ctx = await chromium.launchPersistentContext('', {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, args: [`--load-extension=${ext}`, `--disable-extensions-except=${ext}`],
-});
+// The original launch set no viewport, i.e. Playwright's default 1280x720.
+const writes = [], lookups = [];
+let failRemoval = true;
+const { ctx, worker, close } = await launchExtension({ name: 'card-watch-later', viewport: { width: 1280, height: 720 }, override: url => {
+  if (url.includes('/feed/rcmd')) {
+    const body = apiBody(url);
+    body.data.item[0].aid = 1234;
+    return body;
+  }
+  if (new URL(url).pathname === '/x/web-interface/view') {
+    lookups.push(new URL(url).searchParams.get('bvid'));
+    return { code: 0, data: { aid: 5678 } };
+  }
+  if (url.endsWith('/toview/del')) return { code: failRemoval ? -1 : 0 };
+} });
 try {
-  const writes = [], lookups = [];
-  let failRemoval = true;
-  await installMocks(ctx, url => {
-    if (url.includes('/feed/rcmd')) {
-      const body = apiBody(url);
-      body.data.item[0].aid = 1234;
-      return body;
-    }
-    if (new URL(url).pathname === '/x/web-interface/view') {
-      lookups.push(new URL(url).searchParams.get('bvid'));
-      return { code: 0, data: { aid: 5678 } };
-    }
-    if (url.endsWith('/toview/del')) return { code: failRemoval ? -1 : 0 };
-  });
   ctx.on('request', req => {
     if (req.method() === 'POST' && /\/toview\/(add|del)$/.test(req.url())) {
       writes.push([req.url().split('/').pop(), Object.fromEntries(new URLSearchParams(req.postData()))]);
     }
   });
-  const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': { intro: false } }));
   const page = await ctx.newPage();
   await page.goto('https://www.bilibili.com/');
@@ -58,4 +52,4 @@ try {
   assert.deepEqual(writes[5], ['del',{aid:'5678',csrf:'fixture'}]);
   assert.equal(page.url(),'https://www.bilibili.com/');
   console.log('PASS add, undo, retry, repeated clicks, re-add, BV-only covers');
-} finally { await ctx.close(); }
+} finally { await close(); }

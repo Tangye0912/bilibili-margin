@@ -1,17 +1,12 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/live-home-theme');
-mkdirSync(out, { recursive:true });
-const extension = resolve(process.env.SMOKE_EXT || 'dist'), results = [], errors = [];
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-live-home-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath:process.env.CHROMIUM_PATH } : { channel:'chromium' }),
-  headless:true, args:['--headless=new','--no-sandbox',`--disable-extensions-except=${extension}`,`--load-extension=${extension}`],
-  viewport:{width:1440,height:1000}, locale:'zh-CN',
+const out = outDir('tests/artifacts/live-home-theme');
+const results = [], errors = [];
+const { ctx: context, worker, close } = await launchExtension({
+  name: 'live-home', args: ['--headless=new', '--no-sandbox'], viewport: { width: 1440, height: 1000 }, locale: 'zh-CN',
 });
 const html = `<!doctype html><html><head><meta charset="utf-8"><style>
   :root{--Ga1:#f7f7f7;--Ga2:#e3e5e7;--Ga6:#61666d;--Ga9:#18191c;--bg1_float:#fff;--text3:#61666d;--brand_blue:#00aeec}
@@ -30,9 +25,7 @@ const html = `<!doctype html><html><head><meta charset="utf-8"><style>
 <aside class="rank-ctnr"><button class="tab-item activated">人气榜</button><button class="tab-item">大航海</button><button class="more-ctnr">刷新</button><div class="room-anchor">榜单主播</div></aside></div></main><footer class="link-footer">哔哩哔哩直播</footer>
 <script>window.nativeVideo=document.querySelector('video');window.refreshes=0;document.querySelector('.more-ctnr').onclick=()=>window.refreshes++;for(const button of document.querySelectorAll('.tab-item'))button.onclick=()=>{document.querySelectorAll('.tab-item').forEach(b=>b.classList.remove('activated'));button.classList.add('activated')};</script></body></html>`;
 try {
-  await installMocks(context);
   await context.route('https://live.bilibili.com/**', route => new URL(route.request().url()).pathname === '/' ? route.fulfill({contentType:'text/html; charset=utf-8',body:html}) : route.fallback());
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const patch = value => worker.evaluate(async value => {
     const key='margin:settings', old=await chrome.storage.local.get(key);
     await chrome.storage.local.set({[key]:{...old[key],...value}});
@@ -98,4 +91,4 @@ try {
   assert.equal(await bypass.locator('html.margin-live-home').count(),0);
   console.log('PASS native room navigation, disable restoration and bypass/activity routing');
   assert.deepEqual(errors,[]);
-} finally {writeFileSync(join(out,'results.json'),JSON.stringify({results,errors},null,2));await context.close();}
+} finally {writeFileSync(join(out,'results.json'),JSON.stringify({results,errors},null,2));await close();}

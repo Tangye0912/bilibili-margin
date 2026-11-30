@@ -1,46 +1,38 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { resolve, join } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist'), out = resolve('delivery/dynamic-inline-comments');
-mkdirSync(out, { recursive: true });
+const out = outDir('delivery/dynamic-inline-comments');
 const results = [], errors = [], requests = [];
 let failures = 1, posts = 0;
 const item = (id, text, basic = { comment_type: 17, comment_id_str: id }) => ({ id_str: id, type: 'DYNAMIC_TYPE_WORD', basic,
   modules: { module_author: { mid: 1, name: '映间编辑部', face: 'https://i0.hdslb.com/bfs/mock/avatar.jpg', pub_ts: Math.floor(Date.now() / 1000) },
     module_dynamic: { desc: { text } }, module_stat: { comment: { count: 10 }, like: { count: 2 }, forward: { count: 0 } } } });
 const reply = n => ({ rpid: n, member: { uname: `读者 ${n}`, mid: n, avatar: 'https://i0.hdslb.com/bfs/mock/avatar.jpg' }, content: { message: `页内评论 ${n}` }, rcount: n === 1 ? 2 : 0 });
-const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-inline-')), {
-  channel: 'chromium', headless: true, viewport: { width: 1440, height: 1000 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
+const { ctx, worker, close } = await launchExtension({ name: 'inline', override: async url => {
+  const u = new URL(url), p = u.pathname;
+  if (p.endsWith('/feed/all')) return { code: 0, data: { items: [item('8001', '文字动态验证'),
+    { ...item('8002', '转发动态验证'), orig: item('7000', '原始动态验证') }, item('8003', '延迟加载验证'),
+    item('8004', '失败重试验证', {}), item('8005', '视频动态验证', { comment_type: 1, comment_id_str: '123' }),
+    item('8006', '空评论验证')], has_more: false, offset: '' } };
+  if (p.endsWith('/detail')) {
+    if (failures-- > 0) return { code: -500, message: '模拟接口失败' };
+    return { code: 0, data: { item: item('8004', '失败重试验证') } };
+  }
+  if (p === '/x/v2/reply/reply') return { code: 0, data: { replies: [reply(101), reply(102)], page: { count: 2, size: 10 } } };
+  if (p === '/x/v2/reply/add') { posts++; return { code: 0, data: {} }; }
+  if (p === '/x/v2/reply') {
+    requests.push({ oid: u.searchParams.get('oid'), pn: Number(u.searchParams.get('pn')), type: u.searchParams.get('type') });
+    if (u.searchParams.get('oid') === '8003') await new Promise(r => setTimeout(r, 550));
+    if (u.searchParams.get('oid') === '8006') return { code: 0, data: { replies: [], page: { count: 0, size: 8 } } };
+    const pn = Number(u.searchParams.get('pn'));
+    return { code: 0, data: { top_replies: [reply(99)], replies: pn === 1 ? Array.from({ length: 8 }, (_, i) => reply(i + 1)) : [reply(8), reply(9), reply(10)], page: { count: 11, size: 8 } } };
+  }
+} });
 const check = async (name, run) => { try { await run(); results.push({ name, passed: true }); }
   catch (e) { results.push({ name, passed: false, error: e.message }); } console.log(JSON.stringify(results.at(-1))); };
 try {
-  await installMocks(ctx, async url => {
-    const u = new URL(url), p = u.pathname;
-    if (p.endsWith('/feed/all')) return { code: 0, data: { items: [item('8001', '文字动态验证'),
-      { ...item('8002', '转发动态验证'), orig: item('7000', '原始动态验证') }, item('8003', '延迟加载验证'),
-      item('8004', '失败重试验证', {}), item('8005', '视频动态验证', { comment_type: 1, comment_id_str: '123' }),
-      item('8006', '空评论验证')], has_more: false, offset: '' } };
-    if (p.endsWith('/detail')) {
-      if (failures-- > 0) return { code: -500, message: '模拟接口失败' };
-      return { code: 0, data: { item: item('8004', '失败重试验证') } };
-    }
-    if (p === '/x/v2/reply/reply') return { code: 0, data: { replies: [reply(101), reply(102)], page: { count: 2, size: 10 } } };
-    if (p === '/x/v2/reply/add') { posts++; return { code: 0, data: {} }; }
-    if (p === '/x/v2/reply') {
-      requests.push({ oid: u.searchParams.get('oid'), pn: Number(u.searchParams.get('pn')), type: u.searchParams.get('type') });
-      if (u.searchParams.get('oid') === '8003') await new Promise(r => setTimeout(r, 550));
-      if (u.searchParams.get('oid') === '8006') return { code: 0, data: { replies: [], page: { count: 0, size: 8 } } };
-      const pn = Number(u.searchParams.get('pn'));
-      return { code: 0, data: { top_replies: [reply(99)], replies: pn === 1 ? Array.from({ length: 8 }, (_, i) => reply(i + 1)) : [reply(8), reply(9), reply(10)], page: { count: 11, size: 8 } } };
-    }
-  });
-  const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
   await worker.evaluate(async () => { await globalThis.marginLocalGlassReady;
     await chrome.storage.local.set({ 'margin:settings': { intro: false, theme: 'dark', glass: 'liquid', bg: { mode: 'off' } } }); });
   const page = await ctx.newPage(); page.on('pageerror', e => errors.push(e.message));
@@ -107,6 +99,6 @@ try {
 } finally {
   writeFileSync(join(out, 'report.json'), JSON.stringify({ results, errors, requests, posts,
     scope: 'Actual built extension in isolated Chromium, all HTTP mocked locally. No real comments published.' }, null, 2));
-  await ctx.close();
+  await close();
 }
 if (results.some(r => !r.passed) || errors.length) process.exitCode = 1;

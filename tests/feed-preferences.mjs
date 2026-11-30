@@ -1,19 +1,13 @@
 import assert from 'node:assert/strict';
-import { resolve } from 'node:path';
-import { chromium } from 'playwright';
-import { installMocks } from './mocks.mjs';
+import { launchExtension } from './harness.mjs';
 
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const context = await chromium.launchPersistentContext('', {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, args: ['--headless=new', `--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
+let context, worker, close;
 try {
   const requests = [];
   const post = type => ({ id_str: type, type: 'DYNAMIC_TYPE_' + type, modules: {
     module_author: { mid: 1, name: '测试' }, module_dynamic: { desc: { text: type } },
   } });
-  await installMocks(context, url => {
+  ({ ctx: context, worker, close } = await launchExtension({ name: 'feed-preferences', viewport: { width: 1280, height: 720 }, args: ['--headless=new'], override: url => {
     if (!url.includes('/web-dynamic/v1/feed/all')) return;
     const params = new URL(url).searchParams;
     if (!params.has('offset')) return;
@@ -21,8 +15,7 @@ try {
     const next = params.get('offset') === 'next';
     return { code: 0, data: { items: (next ? ['WORD', 'DRAW', 'ARTICLE', 'AV', 'PGC'] : ['AV']).map(post),
       has_more: !next, offset: next ? '' : 'next' } };
-  });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  } }));
   const page = await context.newPage(); page.setDefaultTimeout(6500);
   for (const tab of ['following','classic','popular','unknown']) {
     await worker.evaluate(tab => chrome.storage.local.set({ 'margin:settings': { intro:false, homeDefaultTab:tab, weather:false, footprint:false, bg:{mode:'off'} } }), tab);
@@ -55,4 +48,4 @@ try {
   assert.equal(await list.getByText('PGC', { exact:true }).count(), 0);
   assert.deepEqual(requests, [['all',''],['all','next']]);
   console.log('PASS default home tabs, invalid preference, block without scroll jump, mixed posts and pagination');
-} finally { await context.close(); }
+} finally { await close?.(); }

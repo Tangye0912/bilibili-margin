@@ -1,25 +1,13 @@
 // 左侧「关注」列表是固定侧栏，任何滚动位置都能点：切 UP 后要回到顶部，并同步顶部头像条的选中态。
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { tmpdir } from 'node:os';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/feed-follow-select');
-mkdirSync(out, { recursive: true });
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-feed-select-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, viewport: { width: 1440, height: 1000 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
+const out = outDir('tests/artifacts/feed-follow-select');
 const results = [], errors = [];
-let worker;
-const seed = (patch) => worker.evaluate(async (patch) => { const saved = (await chrome.storage.local.get('margin:settings'))['margin:settings']; await chrome.storage.local.set({ 'margin:settings': { ...saved, ...patch } }); }, patch);
+const { ctx, seed, close } = await launchExtension({ name: 'feed-select' });
 try {
-  await installMocks(ctx);
-  worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
   await seed({ intro: false, weather: false, footprint: false, feedLayout: 'classic', feedFollowList: true, bg: { mode: 'off' }, theme: 'dark' });
   const page = await ctx.newPage(); page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('https://t.bilibili.com/');
@@ -55,5 +43,5 @@ try {
   results.forEach((result) => console.log('PASS ' + result));
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2));
-  await ctx.close();
+  await close();
 }

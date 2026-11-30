@@ -2,20 +2,12 @@
 // 始终保留一轮预载、无刷新键时的末批加载，以及修改每批条数后重新切窗。
 //   npm run build && node tests/feed-batches.mjs
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/feed-batches');
-mkdirSync(out, { recursive: true });
-const extension = resolve(process.env.SMOKE_EXT || 'dist'), results = [], errors = [];
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-feed-batches-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, args: ['--headless=new', '--no-sandbox', `--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
-  viewport: { width: 1440, height: 900 }, locale: 'zh-CN',
-});
+const out = outDir('tests/artifacts/feed-batches');
+const results = [], errors = [];
 const NOW = Math.floor(Date.now() / 1000);
 let rcmdCalls = 0;
 let requestDelay = 0;
@@ -31,9 +23,9 @@ const page_ = async (url) => {
       duration: 300, pubdate: NOW, owner: { name: '批量 UP', mid: n, face: '' }, stat: { view: 1000, danmaku: 10 } };
   }) } };
 };
+const { ctx: context, worker, close } = await launchExtension({ name: 'feed-batches', args: ['--headless=new', '--no-sandbox'],
+  viewport: { width: 1440, height: 900 }, locale: 'zh-CN', override: page_ });
 try {
-  await installMocks(context, page_);
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const page = await context.newPage(); page.setDefaultTimeout(8000);
   page.on('pageerror', (e) => errors.push(e.message));
   const seed = (extra) => worker.evaluate((patch) => chrome.storage.local.set({ 'margin:settings': {
@@ -207,5 +199,5 @@ try {
   assert.deepEqual(errors, []);
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors, rcmdCalls }, null, 2));
-  await context.close();
+  await close();
 }

@@ -1,24 +1,15 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const extension = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/app-feed-time');
-mkdirSync(out, { recursive: true });
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-app-time-')), {
-  channel: 'chromium', headless: true, viewport: { width: 1440, height: 1000 },
-  args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
-});
+const out = outDir('tests/artifacts/app-feed-time');
 const checks = [], errors = [], details = [];
+const { ctx: context, worker, close } = await launchExtension({ name: 'app-time', override: address => {
+  if (new URL(address).pathname === '/x/web-interface/view') details.push(address);
+  return null;
+} });
 try {
-  await installMocks(context, address => {
-    if (new URL(address).pathname === '/x/web-interface/view') details.push(address);
-    return null;
-  });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   await worker.evaluate(async () => {
     await chrome.storage.local.set({ 'margin:settings': {
       intro: false, appFeed: true, weather: false, footprint: false, bg: { mode: 'off' }, reduceMotion: true,
@@ -76,5 +67,5 @@ try {
   console.log(JSON.stringify({ checks, errors }));
 } finally {
   writeFileSync(join(out, 'report.json'), JSON.stringify({ checks, errors, details }, null, 2));
-  await context.close();
+  await close();
 }

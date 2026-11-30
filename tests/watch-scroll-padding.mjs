@@ -1,23 +1,13 @@
 // 播放页顶栏是 fixed 的 72px 玻璃条：「看评论」等跳转要把落点让到顶栏下方，不能把评论标题和输入框压在顶栏底下。
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/watch-scroll-padding');
-mkdirSync(out, { recursive: true });
-const ext = resolve(process.env.SMOKE_EXT || 'dist');
-const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-watch-pad-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, viewport: { width: 1600, height: 900 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
-});
+const out = outDir('tests/artifacts/watch-scroll-padding');
+const { ctx, worker, close } = await launchExtension({ name: 'watch-pad', viewport: { width: 1600, height: 900 } });
 const results = [], errors = [];
 try {
-  await installMocks(ctx);
-  const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': { intro: false, weather: false, footprint: false, bg: { mode: 'off' }, theme: 'dark', autoWeb: false, wide: false } }));
   const page = await ctx.newPage(); page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('https://www.bilibili.com/video/BV1mdxN68E7F/');
@@ -73,5 +63,5 @@ try {
   results.forEach((result) => console.log('PASS ' + result));
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors }, null, 2));
-  await ctx.close();
+  await close();
 }

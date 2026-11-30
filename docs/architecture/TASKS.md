@@ -34,7 +34,7 @@
 | T-B3-2 | `src/shared/messages.ts`：`MarginMessage` 联合 + `MESSAGE_KINDS` + `sendToBackground()`；合并 `store.ts` 超时实现与 9 处裸 `sendMessage`；sw.ts 从 `MESSAGE_KINDS` 派生门控；`OpenVideoTabMessage` 迁入 shared。心跳 `beat.ts` 保持 fire-and-forget | C3 | done |
 | T-B3-3 | `serial()` 合并到一处 | C5 | dropped：sw.ts 与 app-auth.ts 是两个独立的临界区，共享实现会把它们耦合成一个队列 |
 | T-B3-4 | 统一日志前缀 `[MARGIN]`；SW 顶层 `.catch` 加日志 | C6 | done |
-| T-B3-5 | `parseCount`/duration 解析/格式化/pad2/HH:MM/dayKey 归一（相对时间阈值差异需确认） | C7 | todo |
+| T-B3-5 | `parse.ts` 迁入 `shared/`，新增 `parseCount`（回 0）与 `parseClock`（宽松时长）；rank.ts / space.ts / app-feed.ts 的 3 份 parseCount、2 份时长解析删除；相对时间 `fmtAgo` vs `dyn-pop ago` 阈值差异待确认（Q-3） | C7 | done（Q-3 除外） |
 | T-B3-6 | `ui/update-reminder.ts`、`settings-panel` 等通过消息读 activity，不直读 storage | C9 | blocked：需产品确认导出是否必须绕过队列 |
 
 ## 批次 4 — UI / 设计系统
@@ -56,7 +56,7 @@
 
 | ID | 任务 | 覆盖 | 状态 |
 | --- | --- | --- | --- |
-| T-B5-1 | `tests/harness.mjs`：`launchExtension`/`workerOf`/`seedSettings`/`check`/`report`；逐文件迁移 110 个冒烟测试；清理临时 profile | E1, E2 | todo |
+| T-B5-1 | `tests/harness.mjs`：`launchExtension`（viewport / locale / args / deviceScaleFactor / colorScheme / executablePath / optionalWorker / profile 复用 / override / mocks）/ `outDir` / `workerOf` / `seeder`；110 个 Chromium 冒烟测试迁移，临时 profile 由 harness 清理 | E1, E2 | done（2 个 Firefox fixture 测试不适用） |
 | T-B5-2 | `tsconfig.json` 覆盖 `tests/unit`、`tests/fixtures`、`tests/*-entry.ts`（新增 `@types/node`，`allowJs` 以解析 `.mjs` 脚本导入）；修正暴露出的 5 处测试类型问题 | E3 | done |
 | T-B5-3 | 删除死工具：`tests/search-contrast.py`（无引用）；`acquire-security-tools.mjs` 挂到 `npm run security:tools`（是 `security:check` 的 Windows 装机助手，不是死代码）；`test:*` 别名保留（本地分组运行有价值）；`security:check` 接入 CI 需先验证 runner 上能装 gitleaks/osv/semgrep | E7 | done（CI 接入 blocked：需 CI 验证） |
 | T-B5-4 | 19 个孤儿测试：纳入 CI 或标记 local-only（`scripts/run-smoke.mjs` 统一入口） | E4 | todo（需 CI 验证） |

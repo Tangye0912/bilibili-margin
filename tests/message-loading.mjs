@@ -1,20 +1,17 @@
 import { draftValue } from './message-draft.mjs';
 // Delay optional profile data and fresh history to test perceived session loading.
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { installMocks } from './mocks.mjs';
+import { launchExtension, outDir } from './harness.mjs';
 
-const ext=resolve(process.env.SMOKE_EXT||'dist'),out=resolve(process.env.SMOKE_OUT||'tests/artifacts/message-loading');mkdirSync(out,{recursive:true});
+const out=outDir('tests/artifacts/message-loading');
 const baseline=process.env.LOADING_BASELINE==='1',results={};
-const ctx=await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(),'margin-loading-')),{...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'chromium'}),headless:true,args:['--headless=new','--no-sandbox',`--disable-extensions-except=${ext}`,`--load-extension=${ext}`],viewport:{width:1440,height:1000},locale:'zh-CN'});
+const {ctx,worker,close}=await launchExtension({name:'loading',args:['--headless=new','--no-sandbox'],viewport:{width:1440,height:1000},locale:'zh-CN'});
 const page=ctx.pages()[0];let releaseProfiles,holdHistory=false,releaseHistory;
 const errors=[];page.on('pageerror',e=>errors.push(e.message));
 const json=(route,body)=>route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':route.request().headers().origin||'https://message.bilibili.com','access-control-allow-credentials':'true'},body:JSON.stringify(body)});
 try{
-  await installMocks(ctx);
   await ctx.route('**/account/v1/user/cards?*',async route=>{
     await new Promise(r=>{releaseProfiles=r;});
     const ids=new URL(route.request().url()).searchParams.get('uids').split(',');
@@ -26,7 +23,7 @@ try{
     const talker=Number(new URL(route.request().url()).searchParams.get('talker_id'));
     await json(route,{code:0,data:{messages:[{sender_uid:talker,msg_type:1,content:JSON.stringify({content:slow?'后台刷新的聊天记录':'已加载的聊天记录'}),timestamp:Math.floor(Date.now()/1000),msg_key:'1',msg_seqno:1}]}}).catch(()=>{});
   });
-  const sw=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker');await sw.evaluate(()=>chrome.storage.local.set({'margin:settings':{intro:false,theme:'dark',glass:'soft'}}));
+  await worker.evaluate(()=>chrome.storage.local.set({'margin:settings':{intro:false,theme:'dark',glass:'soft'}}));
   await ctx.addInitScript(()=>sessionStorage.setItem('margin:intro-played','1'));
   const loaded=page.waitForResponse(r=>r.url().includes('/get_sessions'));
   await page.goto('https://message.bilibili.com/#/whisper',{waitUntil:'domcontentloaded'});await loaded;
@@ -59,5 +56,5 @@ try{
   assert.deepEqual(errors,[]);
   console.log(JSON.stringify(results));
 }finally{
-  releaseProfiles?.();releaseHistory?.();writeFileSync(join(out,'results.json'),JSON.stringify({...results,errors},null,2));await ctx.close();
+  releaseProfiles?.();releaseHistory?.();writeFileSync(join(out,'results.json'),JSON.stringify({...results,errors},null,2));await close();
 }

@@ -1,27 +1,18 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const extension = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/favorites-offscreen');
-mkdirSync(out, { recursive: true });
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-fav-offscreen-')), {
-  channel: 'chromium', headless: true, viewport: { width: 1440, height: 1000 },
-  args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
-});
+const out = outDir('tests/artifacts/favorites-offscreen');
+const { ctx: context, worker, close } = await launchExtension({ name: 'fav-offscreen', override: address => {
+  if (address.includes('/fav/folder/created/list')) return { code: 0, data: { list: Array.from({ length: 50 }, (_, i) => ({
+    id: 60000 + i, title: `收藏 ${i}`, media_count: 0, attr: 2, cover: '',
+  })) } };
+  if (address.includes('/fav/resource/list')) return { code: 0, data: { medias: [], has_more: false } };
+  return null;
+} });
 const results = [], errors = [];
 try {
-  await installMocks(context, address => {
-    if (address.includes('/fav/folder/created/list')) return { code: 0, data: { list: Array.from({ length: 50 }, (_, i) => ({
-      id: 60000 + i, title: `收藏 ${i}`, media_count: 0, attr: 2, cover: '',
-    })) } };
-    if (address.includes('/fav/resource/list')) return { code: 0, data: { medias: [], has_more: false } };
-    return null;
-  });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const page = context.pages()[0];
   page.on('pageerror', error => errors.push(error.message));
   const cdp = await context.newCDPSession(page), worlds = new Map();
@@ -78,5 +69,5 @@ try {
   console.log(JSON.stringify(results));
 } finally {
   writeFileSync(join(out, 'report.json'), JSON.stringify({ results, errors, scope: 'Isolated Chromium with 50 empty-cover folders; CPU work and allocations, not physical GPU FPS.' }, null, 2));
-  await context.close();
+  await close();
 }

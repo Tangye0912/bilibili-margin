@@ -95,7 +95,7 @@ MARGIN 是 Chrome MV3 扩展（兼容 Firefox 140+），重设计 B 站首页、
 | --- | --- | --- | --- |
 | 单元 | `tests/unit/*.test.ts` | `npm run test:unit` (vitest) | 纯逻辑：settings、filter、api 解析、footprint、weather |
 | 架构 | `scripts/check-architecture.mjs` + `tests/unit/architecture.test.ts` | `npm run check:arch`（`npm run build` 与 CI 自动执行） | 分层 K1/L1–L5、循环、页面清单 |
-| 冒烟（Playwright） | `tests/*.mjs` | `node tests/x.mjs`，CI 见 `smoke.yml` | 离线伪造 B 站上的端到端行为与截图 |
+| 冒烟（Playwright） | `tests/*.mjs`，公共启动器 `tests/harness.mjs`（`launchExtension` / `outDir` / `extDir`） | `node tests/x.mjs`，CI 见 `smoke.yml`；`SMOKE_EXT` 指定扩展目录，`SMOKE_OUT` 指定产物目录 | 离线伪造 B 站上的端到端行为与截图；新增冒烟测试必须用 harness，不要再手写 `launchPersistentContext` |
 | 安全 | `scripts/security-checks.mjs` | `npm run security:check` | gitleaks / semgrep / osv |
 
 ## 6. 相关文档

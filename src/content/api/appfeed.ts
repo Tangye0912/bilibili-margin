@@ -1,5 +1,6 @@
 /** App 推荐流（v0.48 实验）：页面这一侧只发消息给后台，后台去请求 app.bilibili.com */
-import { APP, appSign, parseCount, type AppItem, type AppMessage } from '../../shared/app-feed';
+import { APP, appSign, type AppItem, type AppMessage } from '../../shared/app-feed';
+import { parseCount } from '../../shared/parse';
 import type { Video } from './feed';
 import { sendToBackground } from '../../shared/messages';
 

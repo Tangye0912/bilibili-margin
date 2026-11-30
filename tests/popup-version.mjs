@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
 const extension = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/popup-version');
-mkdirSync(out, { recursive: true });
+const out = outDir('tests/artifacts/popup-version');
 const manifest = JSON.parse(readFileSync(join(extension, 'manifest.json'), 'utf8'));
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
 const lock = JSON.parse(readFileSync('package-lock.json', 'utf8'));
@@ -15,18 +13,18 @@ assert.equal(lock.version, pkg.version);
 assert.equal(lock.packages[''].version, pkg.version);
 const parts = manifest.version.split('.').map(Number);
 const nextVersion = [parts[0], parts[1], (parts[2] || 0) + 1].join('.');
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-version-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, args: ['--headless=new', '--no-sandbox', `--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
-});
 const results = [];
 let release, requests = 0;
+const { ctx: context, worker, close } = await launchExtension({
+  name: 'version', args: ['--headless=new', '--no-sandbox'], viewport: { width: 1280, height: 720 },
+  mocks: async (ctx) => {
+    await ctx.route('https://api.github.com/repos/jiuyang5354/bilibili-margin/releases/latest', route => {
+      requests++;
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify(release) });
+    });
+  },
+});
 try {
-  await context.route('https://api.github.com/repos/jiuyang5354/bilibili-margin/releases/latest', route => {
-    requests++;
-    return route.fulfill({ contentType: 'application/json', body: JSON.stringify(release) });
-  });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   await worker.evaluate(() => chrome.storage.local.set({ 'margin:settings': { privacyExternal: true } }));
   const page = await context.newPage();
   const popup = `chrome-extension://${new URL(worker.url()).hostname}/popup.html`;
@@ -61,4 +59,4 @@ try {
   assert.equal(requests, before);
   results.push('legacy-cache'); console.log('PASS legacy-cache');
   await page.screenshot({ path: join(out, 'popup.png') });
-} finally { writeFileSync(join(out, 'results.json'), JSON.stringify({ version: manifest.version, display: manifest.version_name, results }, null, 2)); await context.close(); }
+} finally { writeFileSync(join(out, 'results.json'), JSON.stringify({ version: manifest.version, display: manifest.version_name, results }, null, 2)); await close(); }

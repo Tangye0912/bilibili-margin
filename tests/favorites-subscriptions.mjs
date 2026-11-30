@@ -1,22 +1,15 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { chromium } from 'playwright';
-import { installMocks } from './mocks.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
 
-const extension = resolve(process.env.SMOKE_EXT || 'dist');
-const out = resolve(process.env.SMOKE_OUT || 'tests/artifacts/favorites-subscriptions');
-mkdirSync(out, { recursive: true });
+const out = outDir('tests/artifacts/favorites-subscriptions');
 const results = [], errors = [], requests = [];
 let listing = 'normal';
-const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'margin-subscriptions-')), {
-  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }),
-  headless: true, args: ['--headless=new', '--no-sandbox', `--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+const { ctx: context, worker, close } = await launchExtension({
+  name: 'subscriptions', args: ['--headless=new', '--no-sandbox'],
   viewport: { width: 1440, height: 900 }, locale: 'zh-CN',
-});
-try {
-  await installMocks(context, async url => {
+  override: async url => {
     const u = new URL(url);
     if (u.pathname === '/x/v3/fav/folder/collected/list') {
       requests.push(url);
@@ -35,8 +28,9 @@ try {
       })) } };
     }
     return null;
-  });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  },
+});
+try {
   await worker.evaluate(async () => { await globalThis.marginLocalGlassReady; await chrome.storage.local.set({ 'margin:settings': { intro: false, theme: 'dark', bg: { mode: 'off' }, favDirect: true } }); });
   const page = await context.newPage();
   page.on('pageerror', error => errors.push(error.message));
@@ -141,6 +135,6 @@ try {
   });
 } finally {
   writeFileSync(join(out, 'results.json'), JSON.stringify({ results, errors, requests }, null, 2));
-  await context.close();
+  await close();
 }
 if (results.some(result => !result.ok) || errors.length) process.exitCode = 1;

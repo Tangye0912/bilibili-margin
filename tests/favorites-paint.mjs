@@ -1,22 +1,19 @@
 // Large subscribed collection switching on the native search page.
-import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync,mkdirSync,readFileSync,writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { resolve,join } from 'node:path';
-import { installMocks } from './mocks.mjs';
-const out=resolve('delivery/favorites-paint');mkdirSync(out,{recursive:true});
-const ext=resolve(process.env.SMOKE_EXT||'dist'),errors=[],requests=[],paints=[],layers=new Map();
+import { readFileSync,writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launchExtension, outDir } from './harness.mjs';
+const out=outDir('delivery/favorites-paint');
+const errors=[],requests=[],paints=[],layers=new Map;
 const recording=process.env.RECORDING_VIEWPORT==='1',viewport=recording?{width:1065,height:1330}:{width:1440,height:1000};
-const ctx=await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(),'margin-paint-')),{channel:'chromium',headless:true,viewport,deviceScaleFactor:recording?1.5:1,args:[`--disable-extensions-except=${ext}`,`--load-extension=${ext}`]});
-try{
- await installMocks(ctx,async u=>{
+const {ctx,worker,close}=await launchExtension({name:'paint',viewport,...(recording?{deviceScaleFactor:1.5}:{}),override:async u=>{
   if(u.includes('/folder/collected/list')){await new Promise(r=>setTimeout(r,180));return {code:0,data:{has_more:false,list:Array.from({length:50},(_,i)=>({id:10000+i,type:21,title:'订阅合集 '+i,media_count:20,cover:'https://i0.hdslb.com/bfs/mock/cover.jpg'}))}};}
   if(u.includes('/fav/season/list')){requests.push(u);const id=Number(new URL(u).searchParams.get('season_id'));return {code:0,data:{medias:Array.from({length:4},(_,i)=>({id:id*10+i,bvid:'BVtest'+id+i,title:'封面预览 '+i,cover:'https://i0.hdslb.com/bfs/mock/cover-'+(id*10+i)+'.jpg',duration:30,attr:0}))}};}
- });
+}});
+try{
  await ctx.route(/^https:\/\/i0\.hdslb\.com\/bfs\/mock\/cover(?:-\d+)?\.jpg(?:@.*)?$/,r=>r.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="720" height="480"><defs><pattern id="p" width="60" height="60" patternUnits="userSpaceOnUse"><path d="M0 0H60V60H0Z" fill="white"/><path d="M0 0H30V30H0ZM30 30H60V60H30Z" fill="#ee80ae"/></pattern></defs><path d="M0 0H720V480H0Z" fill="url(#p)"/><path d="M20 280H700V440H20Z" fill="#10121b"/><text x="60" y="380" font-size="64" fill="white">COVER PREVIEW</text></svg>'}));
- const worker=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker');await worker.evaluate(async()=>{await globalThis.marginLocalGlassReady;await chrome.storage.local.set({'margin:settings':{intro:false,theme:'dark',glass:'liquid',bg:{mode:'off'}}});});
+ await worker.evaluate(async()=>{await globalThis.marginLocalGlassReady;await chrome.storage.local.set({'margin:settings':{intro:false,theme:'dark',glass:'liquid',bg:{mode:'off'}}});});
  const page=await ctx.newPage();page.on('pageerror',e=>errors.push(e.message));await page.goto('https://search.bilibili.com/all?keyword=lpl');await page.locator('#margin-watch-top .top').waitFor();
  const wallpaper=readFileSync('tests/fixtures/glass-wallpaper.svg').toString('base64');await page.addStyleTag({content:`body{background:url(data:image/svg+xml;base64,${wallpaper}) center/cover fixed!important}`});
  await page.locator('#margin-watch-top').getByRole('button',{name:'收藏',exact:true}).click();const dialog=page.getByRole('dialog',{name:'收藏夹',exact:true});await dialog.locator('.gf-root').first().waitFor();await page.waitForTimeout(1000);
@@ -77,4 +74,4 @@ print(json.dumps(counts))`,join(out,recording?'recording-size.png':'hover.png'),
  const initial=requests.length;await dialog.locator('.gf-root').nth(30).scrollIntoViewIfNeeded();await page.waitForTimeout(600);assert(requests.length>initial,'Scrolling must still warm newly visible previews');
  summary.afterScrollRequests=requests.length;summary.stableBackgroundFrames=12;summary.pixelCheck=pixelCheck;summary.rasterizedLabelPixels=labelCheck;summary.firstFolderVisible=true;summary.firstFolderVisibleOnReopen=true;summary.scope='Isolated Chromium, four real thumbnail layers per folder, static wallpaper and mocked subscriptions; 150% scale matches recording conditions. Hardware-specific Edge still needs user verification.';
  writeFileSync(join(out,'report.json'),JSON.stringify(summary,null,2));console.log(JSON.stringify(summary));
-}finally{await ctx.close();}
+}finally{await close();}
