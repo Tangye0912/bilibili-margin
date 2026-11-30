@@ -25,7 +25,7 @@ import type { SunMoon } from './sun-moon';
 import { attachPreview } from './preview';
 import { attachRecommendationFeedback } from './recommendation-feedback';
 import { createSettingsPanel, type SettingsPanel } from './settings-panel';
-import type { Sheet } from './sheet';
+import { SHEET_EVENT, sheetOpen, type Sheet } from './sheet';
 import { attachGlass, filtersIn } from './liquid-glass';
 import { createCommandPalette } from './command-palette';
 import { createContextMenu } from './context-menu';
@@ -345,8 +345,8 @@ export class MarginApp {
         else this.maybePreload();
       } else this.fillIfShort();
     };
-    this.app.addEventListener('margin:sheet', () => {
-      const on = !!this.app.querySelector('.sheet-layer[data-open="true"]');
+    this.app.addEventListener(SHEET_EVENT, () => {
+      const on = sheetOpen(this.app);
       this.app.classList.toggle('sheeted', on);
       if (!on) resumeFeed();
     });

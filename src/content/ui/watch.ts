@@ -9,7 +9,7 @@ import { createFavorites } from './favorites';
 import { createHeader, type Header, SITE_LINKS } from './header';
 import { attachPreview } from './preview';
 import { createSettingsPanel, type SettingsPanel } from './settings-panel';
-import type { Sheet } from './sheet';
+import { SHEET_EVENT, sheetOpen, type Sheet } from './sheet';
 import { attachGlass, filtersIn } from './liquid-glass';
 import { createFloatingMenu } from './floating-menu';
 import { createCommandPalette, type Command } from './command-palette';
@@ -135,7 +135,7 @@ export class WatchSkin {
       onclick: () => window.scrollTo({ top: 0, behavior: reducedMotion() ? 'instant' : 'smooth' }) }, icon(ICONS.arrowUp)) : undefined;
     this.app = h('div', { class: 'app wt', 'data-bg': 'off','data-glass':settings.glass,'data-kind':kind }, this.head.el, quick?.el ?? null, createScrollRuler(backTop), backTop ?? null, this.panel.sheet.el, this.fav.el, palette.el, later.el, cm.el);
     // 标记抽屉状态；大面板使用实底，可见背景保持动态。
-    this.app.addEventListener('margin:sheet', () => { const on = !!this.app.querySelector('.sheet-layer[data-open="true"]'); this.app.classList.toggle('sheeted', on); });
+    this.app.addEventListener(SHEET_EVENT, () => this.app.classList.toggle('sheeted', sheetOpen(this.app)));
     root.append(this.app);
     mountUpdateNotice(this.app);
     if (kind === 'search') mountSearchControls();

@@ -39,7 +39,9 @@ export const targetOfHistory = (x: HistItem): FilterTarget => {
   };
 };
 
-const plain = (s: string): string => s.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+import { stripTags } from './dom';
+
+const plain = (s: string): string => stripTags(s).replace(/\s+/g, ' ').trim();
 
 export const targetOfDyn = (d: Dyn): FilterTarget => {
   const v = d.video;

@@ -1,6 +1,6 @@
 import { UPDATE_PENDING, UPDATE_SEEN } from '../../shared/updates';
 import { h } from '../dom';
-import { createSheet, type Sheet } from './sheet';
+import { createSheet, SHEET_EVENT, type Sheet } from './sheet';
 import { introActive, onIntroEnd } from '../intro-gate';
 import { toast } from './controls';
 
@@ -11,7 +11,7 @@ export function mountUpdateNotice(app: HTMLElement): void {
   const manifest = chrome.runtime.getManifest();
   let notice: Sheet | null = null, checking = false;
   const stop = () => {
-    app.removeEventListener('margin:sheet', check);
+    app.removeEventListener(SHEET_EVENT, check);
     document.removeEventListener('visibilitychange', check);
     chrome.storage.onChanged.removeListener(changed);
   };
@@ -46,7 +46,7 @@ export function mountUpdateNotice(app: HTMLElement): void {
     if (changes[UPDATE_SEEN]?.newValue === manifest.version) { notice?.close(); stop(); }
     else if (changes[UPDATE_PENDING]) check();
   };
-  app.addEventListener('margin:sheet', check);
+  app.addEventListener(SHEET_EVENT, check);
   document.addEventListener('visibilitychange', check);
   chrome.storage.onChanged.addListener(changed);
   // The home host is attached immediately after its constructor returns.

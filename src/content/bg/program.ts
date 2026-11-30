@@ -3,8 +3,7 @@ import { BUILDER } from './builder';
 import { fragment, isBuilder, PALETTES } from './shaders';
 import { gateThumb } from './gate';
 
-const VERT = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
-const hex = (s: string) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16) / 255);
+import { VERT, hex } from './shaders';
 
 /** 一个编译好的背景着色器：原创款用 u_c1..u_c3，21st Builder 款用打包的 vec4 uniform */
 export class ShaderProgram {

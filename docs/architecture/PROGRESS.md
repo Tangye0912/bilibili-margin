@@ -100,3 +100,15 @@
 | 2 | `scripts/run-smoke.mjs` + `npm run test:smoke:all` / `test:smoke:list`：本地顺序跑完所有冒烟测试并汇总；列出 110 个在 CI、18 个只在本地（Q-4 的输入） | `--list` 输出与审计一致 |
 
 本轮用 Deletion Test 复核后放弃的项（理由见 TASKS）：T-B4-1b（命令式 SVG 滤镜工厂改 `h()` 收益小、有视觉风险）、T-B4-5（`useDismiss` 只是把差异挪进选项）、T-B4-10（挂载协议统一需视觉回归，收益是 3 行守卫）。
+
+### Batch 7 — 事件名与剩余小重复（round 3）
+
+按"同名 helper 跨文件"扫描的结果收口真正相同的实现：
+
+| 内容 | 验证 |
+| --- | --- |
+| `api/account.ts`：`UNREAD_EVENT` + `sumUnread()` + `announceUnread()`，替换 dyn-pop / message 两处手写的未读总数求和与派发；`header.ts` 监听用常量 | message-sync / message-loading / header-feedback / hover-list-feedback ✓ |
+| `sheet.ts`：`SHEET_EVENT` + `sheetOpen(app)`，替换 app / shell / watch 三处 `.sheet-layer[data-open="true"]` 查询与 6 处 `'margin:sheet'` 字面量 | settings-page / watch-toolbar / watch-header-pointer-events / smoke ✓ |
+| `bg/shaders.ts` 导出 `VERT` 与 `hex()`，program.ts / lens.ts 的相同副本删除；`dom.ts` 新增 `stripTags()`，command-palette（含一处 `void strip;` 死引用）/ hero-search / filter-targets 共用 | header-material / search-return / comment-feedback / sun-moon / home-width / smoke ✓ |
+
+保留（语义不同）：`hexToRgb` 两份输出范围不同（0–255 带灰回退 vs 0–1 归一化）；`VERT` 其余两份是 WebGL2 / 不同 attribute 名；`toVideo` 两份输入形状不同。

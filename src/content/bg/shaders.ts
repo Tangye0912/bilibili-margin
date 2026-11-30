@@ -125,7 +125,10 @@ export function fragment(id: ShaderId): string {
 }
 
 type RGB = [number, number, number];
-const hex = (s: string): RGB => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16) / 255) as RGB;
+/** #rrggbb → [r, g, b]，各分量 0–1（传给 shader 的 uniform） */
+export const hex = (s: string): RGB => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16) / 255) as RGB;
+/** 全屏四边形顶点着色器（WebGL1），program / lens 共用 */
+export const VERT = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
 
 type Pal = { bg: RGB; c: [RGB, RGB, RGB] };
 

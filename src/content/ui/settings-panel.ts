@@ -12,6 +12,7 @@ import { block, chipInput, pillToggles, rangeSlider, row, segmented, stepSlider,
 import { clampBatchSize } from '../../shared/batch';
 import { fmtCount, h, icon, ICONS } from '../dom';
 import { createSettingsPage, type SettingsPage } from './settings-page';
+import { SHEET_EVENT } from './sheet';
 import { SITE_LINKS } from './header';
 import { appPoll, appQr, appRemember, appRevoke, appState } from '../api/appfeed';
 import { clearLoc, loadLoc, savedLoc, setLoc as setLocWithName } from '../api/weather';
@@ -346,7 +347,7 @@ function buildSettingsPanel(sheet: SettingsPage, get: () => Settings, currentSha
     thumbJob = window.setTimeout(step, 480);  // 等面板滑入动画结束再编译，免得动画卡
   };
   new IntersectionObserver((es) => { thumbsVisible = es.some((e) => e.isIntersecting); if (thumbsVisible) paintThumbs(); }).observe(swatches);
-  sheet.el.addEventListener('margin:sheet', () => {
+  sheet.el.addEventListener(SHEET_EVENT, () => {
     clearTimeout(thumbJob); cancelAnimationFrame(thumbJob);
     if (sheet.isOpen() && thumbsVisible) paintThumbs();
   });

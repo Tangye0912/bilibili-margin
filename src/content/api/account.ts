@@ -1,6 +1,6 @@
 import { csrf, getJSON, getWbi, https } from './http';
 import { sendToBackground } from '../../shared/messages';
-import { unread } from './msg';
+import { unread, type Unread } from './msg';
 
 /** 顶栏用到的账号信息：等级、硬币、B 币、大会员 */
 export interface Account {
@@ -26,9 +26,13 @@ export const accountStat = () => getJSON<{ following: number; follower: number; 
   .then((d) => ({ following: d.following ?? 0, follower: d.follower ?? 0, dynamic: d.dynamic_count ?? 0 } as AccountStat));
 
 /** 消息未读总数：回复 + @ + 赞 + 系统通知 + 私信（和 B 站顶栏的红点同口径） */
-export async function unreadTotal(): Promise<number> {
-  const u = await unread();
-  return u.reply + u.at + u.like + u.system + u.chat;
+export const sumUnread = (u: Unread): number => u.reply + u.at + u.like + u.system + u.chat;
+export const unreadTotal = async (): Promise<number> => sumUnread(await unread());
+
+/** 顶栏角标监听的事件；谁刚拿到一份未读数据就当场广播，顶栏直接用，避免再发一次请求拿到不同口径的数字 */
+export const UNREAD_EVENT = 'margin:unread';
+export function announceUnread(u: Unread): void {
+  dispatchEvent(new CustomEvent(UNREAD_EVENT, { detail: { total: sumUnread(u) } }));
 }
 
 /**

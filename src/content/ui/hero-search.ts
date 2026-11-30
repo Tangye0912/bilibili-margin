@@ -1,7 +1,7 @@
 import { every } from '../sched';
 import { openBili } from '../navigation';
 import { forgetSearch, hotSearch, rememberSearch, searchHistory, searchUrl, suggest, type Hot } from '../api/search';
-import { h, icon, ICONS } from '../dom';
+import { h, icon, ICONS, stripTags } from '../dom';
 import { highlight } from './highlight';
 import { onUiMotionChange as onMotionChange, uiReducedMotion as reducedMotion } from '../motion';
 import { acceptTextDrop } from './text-drop';
@@ -14,7 +14,6 @@ import { acceptTextDrop } from './text-drop';
  */
 export interface HeroSearch { el: HTMLElement; scrim: HTMLElement; focus: () => void }
 
-const strip = (s: string) => s.replace(/<[^>]+>/g, '');
 
 export function createHeroSearch(app: () => HTMLElement, _onPalette?: () => void): HeroSearch {
   const input = h('input', {
@@ -148,7 +147,7 @@ export function createHeroSearch(app: () => HTMLElement, _onPalette?: () => void
         if (s.term === q) continue;
         const t = h('span', { class: 'hs-t' });
         highlight(t, s.html);
-        if (!t.textContent) t.textContent = strip(s.term);
+        if (!t.textContent) t.textContent = stripTags(s.term);
         rows.append(stag(opt('hs-row-i', () => go(s.term), icon(ICONS.search), t, icon(ICONS.arrow))));
       }
       list.append(rows);

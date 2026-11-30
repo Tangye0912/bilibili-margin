@@ -20,6 +20,7 @@ import { uiReducedMotion as reducedMotion } from '../motion';
 import { toast } from './controls';
 import { ThemeWriter } from './theme-writer';
 import { createCommandPalette } from './command-palette';
+import { SHEET_EVENT, sheetOpen } from './sheet';
 import css from '../styles/index';
 import pagesCss from '../takeover.css?inline';
 /**
@@ -81,7 +82,7 @@ export class PageShell {
       this.panel.sheet.el, fav.el, later.el, hist.el, palette.el,
     );
     // 标记抽屉状态；大面板使用实底，可见背景保持动态。
-    this.app.addEventListener('margin:sheet', () => { const on = !!this.app.querySelector('.sheet-layer[data-open="true"]'); this.app.classList.toggle('sheeted', on); });
+    this.app.addEventListener(SHEET_EVENT, () => this.app.classList.toggle('sheeted', sheetOpen(this.app)));
     this.root.append(this.app);
     mountUpdateNotice(this.app);
     mountUpdateReminder(this.app);

@@ -9,6 +9,11 @@ export interface Sheet {
   isOpen(): boolean;
 }
 
+/** 模态层打开 / 关闭时在层上派发（冒泡）的事件名 */
+export const SHEET_EVENT = 'margin:sheet';
+/** 这个容器里有没有打开着的模态层（app / shell / watch 据此切换 .sheeted：大面板用实底、背景保持动态） */
+export const sheetOpen = (app: HTMLElement): boolean => !!app.querySelector('.sheet-layer[data-open="true"]');
+
 /** 模态层的关闭按钮：图标 + 无障碍名 */
 export function closeButton(): HTMLButtonElement {
   return h('button', { type: 'button', class: 'sheet-x', title: '关闭', 'aria-label': '关闭' }, icon(ICONS.close));
@@ -60,14 +65,14 @@ export function createSheetLayer(opts: {
       releaseFocus = containModalFocus(el, panel, () => api.close());
       opts.afterOpen?.();
       opts.onOpen?.();
-      el.dispatchEvent(new CustomEvent('margin:sheet', { bubbles: true }));
+      el.dispatchEvent(new CustomEvent(SHEET_EVENT, { bubbles: true }));
     },
     close() {
       if (!api.isOpen()) return;
       opts.beforeClose?.();
       el.dataset.open = 'false';
       el.inert = true;
-      el.dispatchEvent(new CustomEvent('margin:sheet', { bubbles: true }));
+      el.dispatchEvent(new CustomEvent(SHEET_EVENT, { bubbles: true }));
       releaseFocus?.(); releaseFocus = null;
       opts.onClose?.();
     },

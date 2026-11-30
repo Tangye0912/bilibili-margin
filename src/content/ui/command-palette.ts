@@ -21,7 +21,6 @@ interface Row { id: string; title: string; titleHtml?: string; desc?: string; ca
 const USE_KEY = 'margin:cmd-usage';
 const usage = (): Record<string, number> => { try { return JSON.parse(localStorage.getItem(USE_KEY) || '{}'); } catch { return {}; } };
 const bump = (id: string) => { const u = usage(); u[id] = (u[id] ?? 0) + 1; localStorage.setItem(USE_KEY, JSON.stringify(u)); };
-const strip = (s: string) => s.replace(/<[^>]+>/g, '');
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
 export interface Palette { el: HTMLElement; open: (q?: string, origin?: HTMLElement) => void; close: () => void; isOpen: () => boolean }
@@ -353,4 +352,3 @@ export function createCommandPalette(commands: Command[]): Palette {
 
   return { el, open, close, isOpen: () => el.dataset.open === 'true' };
 }
-void strip;

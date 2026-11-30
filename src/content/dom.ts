@@ -110,6 +110,9 @@ export function dayBucket(ts: number, exact = false): string {
   return diff < 7 ? '本周' : '更早';
 }
 
+/** 去掉 HTML 标签只留文本（搜索联想的标题等接口字段会带 <em>） */
+export const stripTags = (s: string): string => s.replace(/<[^>]+>/g, '');
+
 /**
  * 在映间 Shadow DOM 里的输入框打字时，不让按键冒泡到 B 站页面（v0.50，B 站评论反馈：
  * 播放页搜索按空格会播放视频）。B 站播放器在 document 上听快捷键，只看 event.target，

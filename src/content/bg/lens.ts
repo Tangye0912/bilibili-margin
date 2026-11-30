@@ -1,3 +1,4 @@
+import { VERT } from './shaders';
 /**
  * 折射玻璃透镜 —— 算法直接取自 movements.dev「Refractive Glass」（@movements/react-glass，MIT，@n___vc）：
  * 圆角矩形 SDF 的外法线 × 边缘轮廓（smootherstep 再 ^1.6，向中心衰减，rim 决定伸进去多深），
@@ -5,7 +6,6 @@
  * 再 blur + saturate(1.4) + 白色 tint，顶部叠一层 screen 光泽。原版是 backdrop-filter:url(#svg)，
  * 这里背景本来就是我们自己的 WebGL，所以把同一套数学搬进片元着色器，边框/投影仍由 CSS box-shadow 负责。
  */
-const VERT = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
 const FRAG = `precision highp float;
 uniform sampler2D u_tex;
 uniform vec2 u_res;

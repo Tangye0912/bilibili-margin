@@ -1,6 +1,6 @@
 import { every } from '../sched';
 import { loadSettings, onSettingsChange, type HeadItem, type Settings } from '../../shared/settings';
-import { account, dynamicUpdates, resetDynamicBaseline, unreadTotal } from '../api/account';
+import { account, dynamicUpdates, resetDynamicBaseline, unreadTotal, UNREAD_EVENT } from '../api/account';
 import { onMsgRead } from '../api/msg';
 import { h, icon, ICONS, setMarkup } from '../dom';
 import { HEADER_ICONS } from './header-icons';
@@ -199,7 +199,7 @@ export function createHeader(o: { tabs: TabItem[]; onTheme: () => void; onSearch
     // 消息中心里点开消息后（v0.46）重新拉一次未读，顶栏角标立刻跟上；关闭消息提醒时完全忽略
     let unreadT = 0;
     let unreadGeneration = 0;
-    addEventListener('margin:unread', (e) => {
+    addEventListener(UNREAD_EVENT, (e) => {
       if (!msgOn) return;
       clearTimeout(unreadT);
       // 事件里带了刚取到的未读总数（下拉面板 / 消息页）：直接用，避免再发一次请求、口径或时点又对不上
