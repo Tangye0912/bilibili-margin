@@ -62,7 +62,7 @@ MARGIN 是 Chrome MV3 扩展（兼容 Firefox 140+），重设计 B 站首页、
 
 | 概念 | 权威位置 | 说明 |
 | --- | --- | --- |
-| 设置 schema / 默认值 / 校验 | `src/shared/settings.ts` | 唯一校验入口；UI 选项列表从这里派生 |
+| 设置 schema / 枚举表 / 默认值 / 校验 / 标签 | `src/shared/settings.ts` 的 `SCHEMA` 与 `as const` 数组（ADR-0004） | `DEFAULTS`、`loadSettings`、`sanitizeSettings` 全部由 `SCHEMA` 派生；UI 选项列表用 `optionsOf()` 从枚举表派生 |
 | 存储 key | `src/shared/*` 各领域文件顶部 `export const *_KEY` | `margin:settings` 为 `SETTINGS_KEY`；禁止裸字符串 |
 | 页面识别谓词 / `detailKind` / `currentVideo` / `SkinKind` | `src/content/routes.ts` | 只依赖 `Location`；`ui/`、`pages/` 不得再写 hostname/pathname 正则 |
 | DOM 工具（`h` / `icon` / `svg` / `fmt*` / `guardTyping`）与图标路径表 | `src/content/dom.ts`、`src/content/icon-library.ts` | kernel 层，无 DOMPurify；网络 HTML 清洗单独在 `ui/highlight.ts` |

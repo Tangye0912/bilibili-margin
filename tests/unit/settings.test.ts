@@ -1,7 +1,11 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   loadSettings, saveSettings, sanitizeSettings, normalizeHomeOrder,
-  cleanFont, cleanHost, DEFAULTS, clampPaletteSpeed, redesignEnabled,
+  cleanFont, cleanHost, DEFAULTS, clampPaletteSpeed, redesignEnabled, resolveTheme, optionsOf,
+  THEMES, THEME_LABELS, ACCENTS, ACCENT_LABELS, GLASS, GLASS_LABELS, SEARCH_STYLES, SEARCH_STYLE_LABELS, BG_MODES, BG_MODE_LABELS,
+  HOME_TABS, HOME_TAB_LABELS, HOME_WIDTHS, HOME_WIDTH_LABELS, TITLE_FONTS, TITLE_FONT_LABELS, FEED_LAYOUTS, FEED_LAYOUT_LABELS,
+  COLS, COL_LABELS, ZOOMS, ZOOM_LABELS, RADII, RADIUS_LABELS, FAV_COLUMNS, FAV_COLUMN_LABELS, UPDATE_INTERVALS, UPDATE_INTERVAL_LABELS,
+  HOME_BITS, HOME_BIT_LABELS,
 } from '../../src/shared/settings';
 
 /** chrome.storage.local 的最小模拟：loadSettings / saveSettings 只用到 get(KEY) / set */
@@ -236,6 +240,60 @@ describe('sanitizeSettings（导入备份的校验）', () => {
     const back = await loadSettings();
     expect(back.theme).toBe('dark');
     expect((back as unknown as Record<string, unknown>).junk).toBeUndefined();
+  });
+});
+
+describe('单一校验器（ADR-0004）：loadSettings 和 sanitizeSettings 走同一张规则表', () => {
+  beforeEach(() => { store.clear(); setChromeMock(); });
+
+  it('类型不对的字段在读取时也回默认，不再透传（以前 merge 不校验这些）', async () => {
+    store.set('margin:settings', { enabled: 'no', watch: 1, intro: null, cols: 7, filters: { keywords: 'x', minViews: -5 }, bg: { mode: 'bogus', shader: 'nope', intensity: 3, pool: ['nope', 'silk', 'silk'] } });
+    expect(await loadSettings()).toMatchObject({
+      enabled: true, watch: true, intro: true, cols: 0,
+      filters: { keywords: [], minViews: 0 },
+      bg: { mode: 'random', shader: 'aurora', intensity: 0.6, pool: ['silk'] },
+    });
+  });
+
+  it('读取时丢弃不认识的键，不会再写回存储', async () => {
+    store.set('margin:settings', { theme: 'dark', junk: 'x', watchComments: 'side' });
+    const s = await loadSettings();
+    expect(s.theme).toBe('dark');
+    expect((s as unknown as Record<string, unknown>).junk).toBeUndefined();
+    await saveSettings({ theme: 'light' });
+    expect(Object.keys(store.get('margin:settings') as object)).not.toContain('junk');
+  });
+
+  it('枚举数组按枚举表顺序输出并去重', async () => {
+    store.set('margin:settings', { pageOff: ['watch', 'home', 'watch', 'bogus'], homeHide: ['dur', 'search'] });
+    expect(await loadSettings()).toMatchObject({ pageOff: ['home', 'watch'], homeHide: ['search', 'dur'] });
+  });
+
+  it('bg.pool 始终存在（空 = 全部），默认值与规则表一致', () => {
+    expect(DEFAULTS.bg).toEqual({ mode: 'random', shader: 'aurora', intensity: 0.6, pool: [] });
+    expect(sanitizeSettings({ bg: {} })?.bg.pool).toEqual([]);
+    expect(DEFAULTS).toEqual(sanitizeSettings({}));
+  });
+});
+
+describe('枚举表与标签', () => {
+  it('optionsOf 的每个值都有标签', () => {
+    for (const [values, labels] of [
+      [THEMES, THEME_LABELS], [ACCENTS, ACCENT_LABELS], [GLASS, GLASS_LABELS], [SEARCH_STYLES, SEARCH_STYLE_LABELS], [BG_MODES, BG_MODE_LABELS],
+      [HOME_TABS, HOME_TAB_LABELS], [HOME_WIDTHS, HOME_WIDTH_LABELS], [TITLE_FONTS, TITLE_FONT_LABELS], [FEED_LAYOUTS, FEED_LAYOUT_LABELS],
+      [COLS, COL_LABELS], [ZOOMS, ZOOM_LABELS], [RADII, RADIUS_LABELS], [FAV_COLUMNS, FAV_COLUMN_LABELS], [UPDATE_INTERVALS, UPDATE_INTERVAL_LABELS],
+    ] as const) {
+      expect(optionsOf(values, labels).map(([v]) => v)).toEqual(values.map(String));
+      expect(optionsOf(values, labels).every(([, label]) => !!label)).toBe(true);
+    }
+    expect(Object.keys(HOME_BIT_LABELS).sort()).toEqual([...HOME_BITS].sort());
+  });
+
+  it('resolveTheme：auto 跟随系统', () => {
+    expect(resolveTheme('auto', true)).toBe('dark');
+    expect(resolveTheme('auto', false)).toBe('light');
+    expect(resolveTheme('light', true)).toBe('light');
+    expect(resolveTheme('dark', false)).toBe('dark');
   });
 });
 

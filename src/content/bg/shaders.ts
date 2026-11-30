@@ -115,7 +115,6 @@ void main(){
 }`,
 };
 
-export const SHADER_IDS: ShaderId[] = ['veil', 'smoke', 'neuro', 'flow', 'rays', 'blend', 'aurora', 'silk', 'mesh', 'grain', 'ice', 'flux', 'gate'];
 export const BUILDER_IDS = ['veil', 'smoke', 'neuro', 'flow', 'rays', 'blend'] as const;
 export const isBuilder = (id: ShaderId): id is typeof BUILDER_IDS[number] => (BUILDER_IDS as readonly string[]).includes(id);
 export const SHADER_NAMES: Record<ShaderId, string> = { gate: '汇流', aurora: '极光', silk: '丝绸', mesh: '网格渐变', grain: '颗粒', ice: '冰蓝', veil: '丝缎', smoke: '烟霞', neuro: '流萤', flow: '流沙', rays: '天光', blend: '弥散', flux: '流光' };

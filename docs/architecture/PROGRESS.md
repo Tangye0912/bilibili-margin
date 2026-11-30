@@ -29,3 +29,15 @@
 依赖图变化：160 → 161 个文件；循环 2 → 0；反向边（shared→content 1、bg→ui 2、core→ui 2）→ 0。
 
 已知遗留（记录，不阻塞）：`main.ts` 仍有 4 处功能级子路径判断（danmaku-airborne 按主机加载、vote、`/c/`、space 主机），属功能门控而非页面分类；`search-history.ts` 在同时携带两个键的变更事件里会 `notify()` 两次（结果一致）。
+
+### Batch 2 — 设置域归一（ADR-0004）
+
+目标：设置只有一个校验器、一套枚举表；UI 选项列表从枚举表派生。
+
+| 步骤 | 内容 | 验证 |
+| --- | --- | --- |
+| 1 | `settings.ts` 重写为 `SCHEMA` 规则表 + `fill()`；删除 `merge()`（52 行）与 `sanitizeSettings()`（60 行）；`DEFAULTS = fill({})`；`satisfies` 保证 Settings 每个字段恰好一条规则 | vitest 既有 472 用例全过；新增 6 用例 |
+| 2 | 16 个枚举 `as const` 数组 + 派生类型 + `*_LABELS` + `optionsOf()`；`SHADER_IDS` 从 `bg/shaders.ts` 迁入（采用面板展示顺序，与原局部列表一致）；`bg.pool` 改必有字段 | tsc ✓ |
+| 3 | `settings-panel.ts` 14 个 `segmented` 与首页部件开关改为从枚举表派生；依赖置灰：`palSpeedRow` 入 `deps` 表，`batchOpts`/`playbackNote` 统一在 `paintDeps()`；新增 `watchRedesigned()` 对齐 `redesignEnabled(s,'watch')` | settings-dependencies / settings-page / settings-thumbnails / app-auth-* / smoke / page-redesign / watch-auto-mode / home-width / effect-controls / background-url / new-feedback 12/12 PASS |
+| 4 | `resolveTheme` 替换 app / shell / watch / main 4 份；`watch.css:563` 回退 15px → 14px（与 `DEFAULTS.commentSize` 一致，同一提交引入的笔误） | |
+| 5 | 独立复审（review-b2，含 3500 输入/字段差分模糊测试）：旧 `sanitizeSettings` ≡ 新 `fill`；`loadSettings` 仅对垃圾类型输入收紧（符合预期）。修复 `playbackNote` 在"播放页单独关闭"状态的文案与按钮语义、`strList` 去重顺序、1 处死 `?.` | 复审后重跑 tsc / vitest / build / settings 冒烟 ✓ |

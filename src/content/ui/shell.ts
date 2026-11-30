@@ -2,7 +2,7 @@ import type { Settings } from '../../shared/settings';
 import { mountUpdateNotice } from './update-notice';
 import { mountUpdateReminder } from './update-reminder';
 import { attachNavigationGlass } from './navigation-glass';
-import { loadSettings } from '../../shared/settings';
+import { loadSettings, resolveTheme } from '../../shared/settings';
 import { BackgroundLayer } from '../bg/background';
 import { h, icon, ICONS, guardTyping } from '../dom';
 import { createHeader, type Header, SITE_LINKS } from './header';
@@ -107,7 +107,7 @@ export class PageShell {
 
   resolved(): 'light' | 'dark' {
     const t = this.settings.theme;
-    return t === 'auto' ? (this.media.matches ? 'dark' : 'light') : t;
+    return resolveTheme(t, this.media.matches);
   }
 
   private applyTheme(): void {

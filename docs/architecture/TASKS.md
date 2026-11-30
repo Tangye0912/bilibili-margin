@@ -20,10 +20,10 @@
 
 | ID | 任务 | 覆盖 | 状态 |
 | --- | --- | --- | --- |
-| T-B2-1 | 单一校验器：字段 schema 表，`merge = fill(sanitize(raw))`；删除 52 行覆盖块；未知键丢弃 | A1 | todo |
-| T-B2-2 | 枚举 `as const` 数组 + 派生类型 + `Record` 标签（含 `SHADER_IDS` 从 shaders.ts 迁入 shared）；`merge` 校验 `bg.shader`；settings-panel `segmented` 从数组派生；`app.ts` 首页标签复用 `homeDefaultTab` 标签 | A2 | todo |
-| T-B2-3 | `resolveTheme(theme, prefersDark)` 替换 4 份 | A5 | todo |
-| T-B2-4 | 依赖置灰表收口：`playbackSection` 用 `redesignEnabled`；3 处 ad-hoc 分支并入 `deps`；`intervalOptions` 从 `UPDATE_INTERVALS` 派生；修正 watch.css:563 的 15px 回退 | A7 | todo |
+| T-B2-1 | 单一校验器：`SCHEMA` 规则表 + `fill()`，`DEFAULTS = fill({})`；删除 52 行覆盖块与 60 行 sanitize；未知键丢弃 | A1 | done（ADR-0004） |
+| T-B2-2 | 枚举 `as const` 数组 + 派生类型 + `*_LABELS` + `optionsOf()`（含 `SHADER_IDS` 从 shaders.ts 迁入 shared）；`bg.shader` 入校验；settings-panel `segmented` 从数组派生；`app.ts` 首页标签复用 `HOME_TAB_LABELS` | A2 | done |
+| T-B2-3 | `resolveTheme(theme, prefersDark)` 替换 4 份 | A5 | done |
+| T-B2-4 | 依赖置灰收口：`palSpeedRow` 入 `deps` 表；`batchOpts`/`playbackNote` 统一在 `paintDeps()`，`watchRedesigned()` 对齐 `redesignEnabled(s,'watch')` 且文案/按钮随关闭的开关变化；`intervalOptions` 从 `UPDATE_INTERVALS` 派生；修正 watch.css:563 的 15px 回退 | A7 | done |
 | T-B2-5 | `HEAD_ITEMS` 类型化清单；校验 `headHide/headOrder` 成员；`OWN` 从清单派生；处理 `原版`/`足迹` 空操作 | A4 | todo |
 
 ## 批次 3 — HTTP / 消息 / 可观测性

@@ -560,4 +560,4 @@ html.margin-webscroll.margin-watch :is(.left-container, .playlist-container--lef
 .m-voltip.on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 
 /* 旧版评论区（.reply-item）跟随「评论字号」（v0.50） */
-html.margin-skin .reply-item .reply-content, html.margin-skin .sub-reply-item .reply-content { font-size: var(--margin-cfs, 15px) !important; line-height: calc(var(--margin-cfs, 15px) + 9px) !important; }
+html.margin-skin .reply-item .reply-content, html.margin-skin .sub-reply-item .reply-content { font-size: var(--margin-cfs, 14px) !important; line-height: calc(var(--margin-cfs, 14px) + 9px) !important; }

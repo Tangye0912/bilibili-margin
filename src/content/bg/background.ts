@@ -1,7 +1,7 @@
 import { introActive, onIntroEnd } from '../intro-gate';
 import type { Background, ShaderId } from '../../shared/settings';
-import { BG_IMAGE_KEY } from '../../shared/settings';
-import { PALETTES, SHADER_IDS } from './shaders';
+import { BG_IMAGE_KEY, SHADER_IDS } from '../../shared/settings';
+import { PALETTES } from './shaders';
 import type { FluxField } from './flux';
 import { setupQuad, ShaderProgram } from './program';
 import { h } from '../dom';
@@ -92,7 +92,8 @@ export class BackgroundLayer {
     if (cfg.mode === 'random') {
       if (first || prevMode !== 'random' || !this.current) {
         const prev = localStorage.getItem(LAST_KEY);
-        const allowed = cfg.pool?.length ? SHADER_IDS.filter((s) => cfg.pool!.includes(s)) : SHADER_IDS;
+        // pool 已经由设置校验保证是 SHADER_IDS 的有序子集；空 = 全部
+        const allowed = cfg.pool.length ? cfg.pool : SHADER_IDS;
         const pool = allowed.length > 1 ? allowed.filter((s) => s !== prev) : allowed;
         id = pool[Math.floor(Math.random() * pool.length)];
         localStorage.setItem(LAST_KEY, id);

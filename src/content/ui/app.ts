@@ -5,7 +5,7 @@ import { noteNegative, rerank, resetRank } from '../rank';
 import { followClassics, resetClassics } from '../api/space';
 import { followedVideos } from '../api/dyn';
 import { account } from '../api/account';
-import { loadSettings, normalizeHomeOrder, saveSettings, type HomeSection, type Settings } from '../../shared/settings';
+import { HOME_TABS, HOME_TAB_LABELS, loadSettings, normalizeHomeOrder, resolveTheme, saveSettings, type HomeSection, type Settings } from '../../shared/settings';
 import { BATCH_QUEUE_MAX, batchCount, batchIndexOf, batchStartOf, newContentStart, trimmedStart } from '../../shared/batch';
 import { BackgroundLayer } from '../bg/background';
 import { FilterRuntime } from '../filter-runtime';
@@ -131,7 +131,7 @@ export class MarginApp {
 
   private resolvedTheme(): 'light' | 'dark' {
     const t = this.settings.theme;
-    return t === 'auto' ? (this.media.matches ? 'dark' : 'light') : t;
+    return resolveTheme(t, this.media.matches);
   }
 
   private applyTheme(): void {
@@ -278,7 +278,7 @@ export class MarginApp {
       b.dataset.tab = id;
       return b;
     };
-    tabs.append(mkTab('rcmd', '推荐'), mkTab('popular', '热门'), mkTab('following', '关注'), mkTab('classic', '关注老片'));
+    tabs.append(...HOME_TABS.map((id) => mkTab(id, HOME_TAB_LABELS[id])));
     const rank = h('a', { class: 'ghost rank-link', href: 'https://www.bilibili.com/v/popular/rank/all', target: '_blank', rel: 'noopener', 'aria-label': '打开 B 站排行榜' },
       icon(ICONS.heat), h('span', {}, '排行榜'));
     const refresh = h('button', { class: 'ghost refresh', type: 'button', title: '换一批', onclick: () => this.reload(true) }, icon(ICONS.refresh), h('span', {}, '换一批'));

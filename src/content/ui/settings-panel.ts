@@ -1,9 +1,12 @@
-import type { BgMode, HomeBit, HomeSection, Settings, ShaderId, Theme } from '../../shared/settings';
-import { BG_IMAGE_KEY, clampPaletteSpeed, cleanFont, DEFAULTS, HOME_BITS, HOME_SECTION_NAMES, REDESIGN_PAGES, REDESIGN_LABELS, normalizeHomeOrder, replaceSettings, sanitizeSettings, saveSettings } from '../../shared/settings';
+import type { HomeBit, HomeSection, Settings, ShaderId, Theme } from '../../shared/settings';
+import {
+    ACCENTS, ACCENT_LABELS, BG_MODES, COMMENT_SIZES, BG_MODE_LABELS, BG_IMAGE_KEY, COLS, COL_LABELS, FAV_COLUMNS, FAV_COLUMN_LABELS, FEED_LAYOUTS, FEED_LAYOUT_LABELS, GLASS, GLASS_LABELS, HOME_BITS, HOME_BIT_LABELS, HOME_SECTIONS, HOME_SECTION_NAMES, HOME_TABS, HOME_TAB_LABELS, HOME_WIDTHS, HOME_WIDTH_LABELS, RADII, RADIUS_LABELS, REDESIGN_PAGES, REDESIGN_LABELS, SEARCH_STYLES, SEARCH_STYLE_LABELS, SHADER_IDS, THEMES, THEME_LABELS, TITLE_FONTS, TITLE_FONT_LABELS, UPDATE_INTERVALS, UPDATE_INTERVAL_LABELS, ZOOMS, ZOOM_LABELS,
+    clampPaletteSpeed, cleanFont, DEFAULTS, normalizeHomeOrder, optionsOf, replaceSettings, sanitizeSettings, saveSettings,
+  } from '../../shared/settings';
 import { ACTIVITY_KEY, sanitizeActivity } from '../../shared/activity';
 import { importActivity } from '../footprint/store';
 import { compressImage } from '../bg/background';
-import { SHADER_IDS, SHADER_NAMES } from '../bg/shaders';
+import { SHADER_NAMES } from '../bg/shaders';
 import { cachedThumb, shaderThumb } from '../bg/program';
 import { block, chipInput, pillToggles, rangeSlider, row, segmented, stepSlider, toast, toggle } from './controls';
 import { clampBatchSize } from '../../shared/batch';
@@ -42,8 +45,8 @@ function buildSettingsPanel(sheet: SettingsPage, get: () => Settings, currentSha
   const say = (t: string) => toast((sheet.el.closest('.app') as HTMLElement | null) ?? sheet.el, t);
   const s0 = get();
   const version = chrome.runtime.getManifest().version_name || chrome.runtime.getManifest().version;
-  const enabledT = toggle(s0.enabled, '启用 MARGIN', (value) => save({ enabled: value }));
-  const pages = pillToggles(REDESIGN_PAGES.map(p => [p, REDESIGN_LABELS[p]]), REDESIGN_PAGES.filter(p => !s0.pageOff.includes(p)), on => save({ pageOff: REDESIGN_PAGES.filter(p => !on.includes(p)) }));
+  const enabledT = toggle(s0.enabled, '启用 MARGIN', (value) => { save({ enabled: value }); paintDeps(); });
+  const pages = pillToggles(REDESIGN_PAGES.map(p => [p, REDESIGN_LABELS[p]]), REDESIGN_PAGES.filter(p => !s0.pageOff.includes(p)), on => { save({ pageOff: REDESIGN_PAGES.filter(p => !on.includes(p)) }); paintDeps(); });
   const externalT = toggle(s0.privacyExternal, '允许外部辅助服务', (value) => { save({ privacyExternal: value }); paintDeps(); });
   const historyT = toggle(s0.searchHistory, '保存最近搜索', (value) => save({ searchHistory: value }));
   const clearHistory = h('button', { type: 'button', class: 'ghost small', onclick: async () => {
@@ -57,10 +60,10 @@ function buildSettingsPanel(sheet: SettingsPage, get: () => Settings, currentSha
     finally { clearHistory.removeAttribute('disabled'); }
   } }, '清除搜索记录');
 
-  const theme = segmented<Theme>([['auto', '跟随系统'], ['light', '亮色'], ['dark', '暗色']], s0.theme, (v) => save({ theme: v }));
-  const searchStyle = segmented<Settings['searchStyle']>([['classic', '旧版'], ['new', '新版']], s0.searchStyle, (v) => { save({ searchStyle: v }); paintDeps(); });
-  const accent = segmented<Settings['accent']>([['classic','经典'],['blue','哔哩蓝'],['pink','哔哩粉']],s0.accent,(accent) => save({ accent }));
-  const glass = segmented<Settings['glass']>([['soft','柔和磨砂'],['liquid','液态折射'],['flat','简洁平面']],s0.glass,(glass) => save({ glass }));
+  const theme = segmented<Theme>(THEMES.map((v) => [v, THEME_LABELS[v]]), s0.theme, (v) => save({ theme: v }));
+  const searchStyle = segmented<Settings['searchStyle']>(SEARCH_STYLES.map((v) => [v, SEARCH_STYLE_LABELS[v]]), s0.searchStyle, (v) => { save({ searchStyle: v }); paintDeps(); });
+  const accent = segmented<Settings['accent']>(ACCENTS.map((v) => [v, ACCENT_LABELS[v]]), s0.accent, (accent) => save({ accent }));
+  const glass = segmented<Settings['glass']>(GLASS.map((v) => [v, GLASS_LABELS[v]]), s0.glass, (glass) => save({ glass }));
   const watch = toggle(s0.watch, '其他页面重设计', (v) => { save({ watch: v }); paintDeps(); });
   const preview = toggle(s0.hoverPreview, '悬停预览', (v) => save({ hoverPreview: v }));
   const intro = toggle(s0.intro, '开场动画', (v) => save({ intro: v }));
@@ -90,15 +93,16 @@ function buildSettingsPanel(sheet: SettingsPage, get: () => Settings, currentSha
     if (show) cur.delete(k); else cur.add(k);
     return save({ homeHide: HOME_BITS.filter((b) => cur.has(b)) });
   };
-  const partT = (k: HomeBit, label: string) => toggle(!s0.homeHide.includes(k), label, (v) => hideSet(k, v));
-  const searchT = partT('search', '搜索框');
-  const dateT = partT('date', '日期栏');
-  const refreshT = partT('refresh', '换一批');
-  const CARD_BITS: [HomeBit, string][] = [['author', 'UP 主'], ['views', '播放'], ['danmaku', '弹幕'], ['ago', '发布时间'], ['dur', '时长'], ['reason', '推荐理由']];
-  const shownCard = (hide: HomeBit[]) => CARD_BITS.map(([k]) => k).filter((k) => !hide.includes(k));
-  const cardBits = pillToggles<HomeBit>(CARD_BITS, shownCard(s0.homeHide), (on) => {
-    const keep = get().homeHide.filter((k) => !CARD_BITS.some(([c]) => c === k));
-    const off = CARD_BITS.map(([k]) => k).filter((k) => !on.includes(k));
+  const partT = (k: HomeBit) => toggle(!s0.homeHide.includes(k), HOME_BIT_LABELS[k], (v) => hideSet(k, v));
+  const searchT = partT('search');
+  const dateT = partT('date');
+  const refreshT = partT('refresh');
+  /** 卡片上的部件 = HOME_BITS 去掉顶部三个 */
+  const CARD_BITS: HomeBit[] = HOME_BITS.filter((b) => b !== 'search' && b !== 'date' && b !== 'refresh');
+  const shownCard = (hide: HomeBit[]) => CARD_BITS.filter((k) => !hide.includes(k));
+  const cardBits = pillToggles<HomeBit>(CARD_BITS.map((k) => [k, HOME_BIT_LABELS[k]]), shownCard(s0.homeHide), (on) => {
+    const keep = get().homeHide.filter((k) => !CARD_BITS.includes(k));
+    const off = CARD_BITS.filter((k) => !on.includes(k));
     return save({ homeHide: HOME_BITS.filter((b) => keep.includes(b) || off.includes(b)) });
   });
   // 首页版块顺序（v0.47）：上移 / 下移，保存后 MarginApp 立即移动节点
@@ -161,10 +165,10 @@ function buildSettingsPanel(sheet: SettingsPage, get: () => Settings, currentSha
   paintCity();
   void loadLoc().then(paintCity, () => say('天气位置读取失败，请重试'));
   const cityBox = cityPicker.el;
-  const cols = segmented<string>([['0', '自动'], ['4', '4 个'], ['5', '5 个'], ['6', '6 个']], String(s0.cols), (v) => save({ cols: Number(v) as 0 | 4 | 5 | 6 }));
-  const homeDefaultTab = segmented<Settings['homeDefaultTab']>([['rcmd', '推荐'], ['popular', '热门'], ['following', '关注'], ['classic', '关注老片']], s0.homeDefaultTab, (v) => save({ homeDefaultTab: v }));
-  const homeWidth = segmented<Settings['homeWidth']>([['current', '当前宽度'], ['compact', '居中收窄'], ['fluid', '自适应铺开']], s0.homeWidth, (v) => save({ homeWidth: v }));
-  const fontS = segmented<'serif' | 'sans'>([['serif', '衬线'], ['sans', '无衬线']], s0.titleFont, (v) => save({ titleFont: v }));
+  const cols = segmented<string>(optionsOf(COLS, COL_LABELS), String(s0.cols), (v) => save({ cols: Number(v) as Settings['cols'] }));
+  const homeDefaultTab = segmented<Settings['homeDefaultTab']>(HOME_TABS.map((v) => [v, HOME_TAB_LABELS[v]]), s0.homeDefaultTab, (v) => save({ homeDefaultTab: v }));
+  const homeWidth = segmented<Settings['homeWidth']>(HOME_WIDTHS.map((v) => [v, HOME_WIDTH_LABELS[v]]), s0.homeWidth, (v) => save({ homeWidth: v }));
+  const fontS = segmented<Settings['titleFont']>(TITLE_FONTS.map((v) => [v, TITLE_FONT_LABELS[v]]), s0.titleFont, (v) => save({ titleFont: v }));
   const monoT = toggle(s0.monoNum, '数字用等宽字体', (v) => save({ monoNum: v }));
   const fontIn = h('input', { type: 'text', class: 'city-in font-in', value: s0.bodyFont, placeholder: '比如 微软雅黑、HarmonyOS Sans SC', 'aria-label': '自定义字体', spellcheck: 'false' }) as HTMLInputElement;
   const fontReset = h('button', { type: 'button', class: 'ghost small' }, h('span', {}, '默认'));
@@ -209,12 +213,12 @@ function buildSettingsPanel(sheet: SettingsPage, get: () => Settings, currentSha
   };
   paintHead();
   const headReset = h('button', { type: 'button', class: 'ghost small', onclick: () => save({ headHide: [], headOrder: [] }).then(paintHead) }, h('span', {}, '恢复默认'));
-  const zoomS = segmented<string>([['100', '100%'], ['110', '110%'], ['120', '120%']], String(s0.zoom), (v) => save({ zoom: Number(v) as 100 | 110 | 120 }));
-  const radS = segmented<string>([['0', '直角'], ['50', '小'], ['100', '默认'], ['150', '大']], String(s0.radius), (v) => save({ radius: Number(v) as 0 | 50 | 100 | 150 }));
-  const cfsS = segmented<string>([['14', '14'], ['15', '15'], ['16', '16'], ['17', '17']], String(s0.commentSize), (v) => save({ commentSize: Number(v) as 14 | 15 | 16 | 17 }));
+  const zoomS = segmented<string>(optionsOf(ZOOMS, ZOOM_LABELS), String(s0.zoom), (v) => save({ zoom: Number(v) as Settings['zoom'] }));
+  const radS = segmented<string>(optionsOf(RADII, RADIUS_LABELS), String(s0.radius), (v) => save({ radius: Number(v) as Settings['radius'] }));
+  const cfsS = segmented<string>(COMMENT_SIZES.map((n) => [String(n), String(n)]), String(s0.commentSize), (v) => save({ commentSize: Number(v) as Settings['commentSize'] }));
   const hoverT = toggle(s0.headHover, '顶栏悬停指示', (v) => save({ headHover: v }));
   const labelsT = toggle(s0.headLabels, '顶栏显示文字', (v) => save({ headLabels: v }));
-  const feedLayout = segmented<Settings['feedLayout']>([['classic', '经典'], ['sidebar', '左侧关注']], s0.feedLayout, v => save({ feedLayout: v }));
+  const feedLayout = segmented<Settings['feedLayout']>(FEED_LAYOUTS.map((v) => [v, FEED_LAYOUT_LABELS[v]]), s0.feedLayout, v => save({ feedLayout: v }));
   const cmdKT = toggle(s0.cmdK, 'Ctrl+K 打开命令面板', (v) => save({ cmdK: v }));
   // 视频 CDN 节点（v0.47.2）：列表 + 延迟测速；选中后新打开的视频生效
   const CDNS: [string, string][] = [
@@ -261,7 +265,7 @@ function buildSettingsPanel(sheet: SettingsPage, get: () => Settings, currentSha
   const idD = toggle(s0.idDrag, '账号卡片可拖拽', (v) => save({ idDrag: v }));
   const followListT = toggle(s0.feedFollowList, '动态页关注列表', (v) => save({ feedFollowList: v }));
   const favD = toggle(s0.favDirect, '收藏夹直接展开', (v) => save({ favDirect: v }));
-  const favCols = segmented<string>([['2','2 列'],['3','3 列'],['4','4 列']], String(s0.favColumns),(v) => save({ favColumns:Number(v) as 2 | 3 | 4 }));
+  const favCols = segmented<string>(optionsOf(FAV_COLUMNS, FAV_COLUMN_LABELS), String(s0.favColumns), (v) => save({ favColumns: Number(v) as Settings['favColumns'] }));
   const wideT = toggle(s0.wide, '宽屏模式', (v) => save({ wide: v }));
   const cornersT = toggle(s0.playerCorners, '播放器圆角', (v) => save({ playerCorners: v }));
   const autoExtT = toggle(s0.autoplayExt, '连播方式扩展', (v) => save({ autoplayExt: v }));
@@ -294,7 +298,7 @@ function buildSettingsPanel(sheet: SettingsPage, get: () => Settings, currentSha
     row('每批视频数', '一次「换一批」约 24 条，按此切成多批；1–100 之间', batchSizeIn),
     row('预载下一轮', '始终保留一轮预载：加载、换一批或翻到预载内容后自动补下一轮；关闭则到末批点右箭头才请求', batchPrefetchT),
     row('显示刷新按钮', '关闭后批次条只保留左右箭头；刷新键可在任意批次直接追加新内容', batchRefreshT));
-  const batchNavT = toggle(s0.batchNav, '批次导航', (v) => { batchOpts.hidden = !v; void save({ batchNav: v }); });
+  const batchNavT = toggle(s0.batchNav, '批次导航', (v) => { void save({ batchNav: v }); paintDeps(); });
 
   const kw = chipInput(s0.filters.keywords, '输入关键词，回车添加；/正则/ 也可以', (v) => save({ filters: { ...get().filters, keywords: v } }));
   const ups = chipInput(s0.filters.ups, 'UP 主昵称或 MID', (v) => save({ filters: { ...get().filters, ups: v } }));
@@ -305,7 +309,7 @@ function buildSettingsPanel(sheet: SettingsPage, get: () => Settings, currentSha
   const jumpT = toggle(s0.danmakuJump, '弹幕跳转建议', (v) => save({ danmakuJump: v }));
   const airT = toggle(s0.danmakuAirborne, '弹幕空降', (v) => save({ danmakuAirborne: v }));
 
-  const mode = segmented<BgMode>([['random', '随机'], ['fixed', '固定'], ['image', '图片'], ['off', '关闭']], s0.bg.mode, (v) => {
+  const mode = segmented<Settings['bg']['mode']>(BG_MODES.map((v) => [v, BG_MODE_LABELS[v]]), s0.bg.mode, (v) => {
     if (v === 'image') { file.click(); return; }
     save({ bg: { ...get().bg, mode: v } });
   });
@@ -353,7 +357,7 @@ function buildSettingsPanel(sheet: SettingsPage, get: () => Settings, currentSha
   // 随机范围：点掉不想随机到的样式（至少留一个）
   const poolBox = h('div', { class: 'pool-chips', role: 'group', 'aria-label': '随机范围' });
   let poolCur: ShaderId[] | null = null;  // 连点时 get() 可能还没收到上一次保存，先用本地值
-  const poolOf = () => { const p = poolCur ?? get().bg.pool ?? []; return p.length ? p : SHADER_IDS; };
+  const poolOf = () => { const p = poolCur ?? get().bg.pool; return p.length ? p : SHADER_IDS; };
   const paintPool = () => { const p = poolOf(); poolBox.querySelectorAll<HTMLElement>('button').forEach((b) => b.setAttribute('aria-pressed', String(p.includes(b.dataset.v as ShaderId)))); };
   for (const id of SHADER_IDS) {
     const b = h('button', { type: 'button', class: 'pool-chip', onclick: () => {
@@ -581,14 +585,18 @@ function buildSettingsPanel(sheet: SettingsPage, get: () => Settings, currentSha
   };
   const sub = (title: string) => h('h4', { class: 'stg-sub' }, title);
   const palSpeedRow = row('搜索框展开速度', '点击搜索框展开命令面板的动画速度（%），50–200 之间，100 为默认；只在「新版」搜索栏下生效', palSpeedIn);
-  const playbackNote = h('p', { class: 'stg-warn', hidden: watch.getAttribute('aria-checked') === 'true' },
-    '当前已关闭「其他页面重设计」，本组设置不会生效。',
-    h('button', { type: 'button', class: 'ghost small', onclick: () => watch.click() }, '立即开启'));
+  /** 播放页组不生效时的提示：文案和按钮跟着"是哪个开关关了"变（见 paintDeps） */
+  const playbackNoteText = h('span', {});
+  const playbackNoteBtn = h('button', { type: 'button', class: 'ghost small' }, '立即开启');
+  const playbackNote = h('p', { class: 'stg-warn', hidden: true }, playbackNoteText, playbackNoteBtn);
   /** 子项随母项变灰（#239）：[子控件, 母项条件…]。母项不满足时子项所在行 data-off，行内控件 disabled；
    *  只解禁自己禁掉的（记 data-dep-off），不碰检查更新进行中、授权等本来就可能 disabled 的控件。
    *  条件读开关的 aria-checked 而不是 get()：storage 回写是异步的，点完要立刻看到。依赖表在 sections 之后（见 paintDeps）。 */
   const on = (t: HTMLElement) => () => t.getAttribute('aria-checked') === 'true';
   const off = (t: HTMLElement) => () => t.getAttribute('aria-checked') !== 'true';
+  const newSearch = () => searchStyle.querySelector<HTMLElement>('[aria-checked="true"]')?.dataset.v === 'new';
+  /** 和 redesignEnabled(s, 'watch') 同一条规则，但读的是面板上的开关：MARGIN 开着 + 其他页面重设计开着 + 播放页没被单独关掉 */
+  const watchRedesigned = () => on(enabledT)() && on(watch)() && pages.querySelector('[data-v="watch"]')?.getAttribute('aria-pressed') === 'true';
   const resetAll = () => {
     if (!confirm('恢复默认设置？主题、背景、过滤等都会回到初始值；足迹、搜索记录和自定义背景图片不受影响。')) return;
     const next = { ...DEFAULTS, filters: { ...DEFAULTS.filters }, bg: { ...DEFAULTS.bg } };
@@ -623,7 +631,7 @@ function buildSettingsPanel(sheet: SettingsPage, get: () => Settings, currentSha
     }
   } }, '检查更新') as HTMLButtonElement;
   /** 更新提醒的检查周期（小时）：0 = 不检查，默认关闭 */
-  const intervalOptions: [string, string][] = [['0', '关闭'], ['1', '1 小时'], ['6', '6 小时'], ['12', '12 小时'], ['24', '每天'], ['72', '3 天'], ['168', '每周']];
+  const intervalOptions = optionsOf(UPDATE_INTERVALS, UPDATE_INTERVAL_LABELS);
   const updateInterval = segmented<string>(intervalOptions, String(s0.updateInterval), (v) => save({ updateInterval: Number(v) }));
   sheet.section('overview', '总览', '常用的开关都在这里；左侧可以按类别找到全部设置。',
     row('启用 MARGIN', '关闭后本页立即恢复 B 站原版；也可以在扩展弹窗里重新打开', enabledT),
@@ -667,7 +675,7 @@ function buildSettingsPanel(sheet: SettingsPage, get: () => Settings, currentSha
     sub('背景'),
     block('模式', '随机：每次打开换一款，不连续重复', mode),
     block('样式', null, swatches),
-    drawer('随机范围', () => { const n = get().bg.pool?.length ?? 0; return n ? `${n} / ${SHADER_IDS.length} 款` : '全部'; },
+    drawer('随机范围', () => { const n = get().bg.pool.length; return n ? `${n} / ${SHADER_IDS.length} 款` : '全部'; },
       h('p', { class: 'sd-note' }, '随机模式只在点亮的样式里挑；太花的点掉就不会再随机到'), poolBox),
     drawer('强度与自定义图片', () => '',
       block('强度', null, intensity),
@@ -756,12 +764,16 @@ function buildSettingsPanel(sheet: SettingsPage, get: () => Settings, currentSha
     // 「检查更新」按钮保持可点：外部服务关闭时点击会提示去隐私分类开启（reported-20261118 回归）
     [intro, off(reduceM)],             // shouldPlayIntro：减少动画时不放开场
     [idD, on(effects), off(reduceM)],  // 账号卡片：控件动效关或减少动画时固定（user-menu）
+    [palSpeedRow, newSearch],          // 展开速度只对「新版」搜索栏生效
   ];
   const paintDeps = () => {
-    const style = searchStyle.querySelector<HTMLElement>('[aria-checked="true"]')?.dataset.v ?? 'classic';
-    palSpeedRow.toggleAttribute('data-off', style !== 'new');
-    palSpeedIn.disabled = style !== 'new';
-    playbackNote.hidden = watch.getAttribute('aria-checked') === 'true';
+    playbackNote.hidden = watchRedesigned();
+    if (!playbackNote.hidden) {
+      const pageOff = on(watch)() && !watchRedesigned();
+      playbackNoteText.textContent = pageOff ? '播放页已在「按页面重设计」里单独关闭，本组设置不会生效。' : '当前已关闭「其他页面重设计」，本组设置不会生效。';
+      playbackNoteBtn.onclick = () => (pageOff ? pages.querySelector<HTMLElement>('[data-v="watch"]') : watch)?.click();
+    }
+    batchOpts.hidden = off(batchNavT)();
     for (const [control, ...conds] of deps) {
       const host = control.closest<HTMLElement>('.row, .block');
       if (!host) continue;

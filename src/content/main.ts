@@ -3,7 +3,7 @@
  * 先藏原版 / 拦原版脚本。各页面的界面代码按路由从 dist/pages/*.js 动态 import（和 flux.js 同一套做法），
  * 不再把整站代码塞进一个 447KB 的 content.js。
  */
-import { loadSettings, onSettingsChange, redesignEnabled, type Settings } from '../shared/settings';
+import { loadSettings, onSettingsChange, redesignEnabled, resolveTheme, type Settings, type Theme } from '../shared/settings';
 import { startTracking } from './footprint/beat';
 import { injectFonts } from './fonts';
 import { muteNative, setGuard, guardEnabled } from './native-guard';
@@ -122,7 +122,7 @@ function skinStyle(kind: SkinKind | 'live-home', theme: string): HTMLStyleElemen
   de.classList.toggle('margin-vote', kind === 'page' && /^\/vote\/h5\/(?:index\/?)?$/.test(location.pathname));
   const dk = kind === 'page' ? detailKind() : null;
   if (dk) { de.classList.add('margin-detail'); de.dataset.marginDetail = dk; }
-  de.dataset.marginTheme = theme === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : theme;
+  de.dataset.marginTheme = resolveTheme(theme as Theme, matchMedia('(prefers-color-scheme: dark)').matches);
   let st = document.getElementById('margin-watch-css') as HTMLStyleElement | null;
   if (!st) {
     st = document.createElement('style');

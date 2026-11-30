@@ -1,6 +1,6 @@
 import { every } from '../sched';
 import type { Settings } from '../../shared/settings';
-import { loadSettings } from '../../shared/settings';
+import { loadSettings, resolveTheme } from '../../shared/settings';
 import { h, icon, ICONS, guardTyping } from '../dom';
 import { toast } from './controls';
 import { addWatchLater } from '../api/search';
@@ -178,7 +178,7 @@ export class WatchSkin {
 
   private resolved(): 'light' | 'dark' {
     const t = this.settings.theme;
-    return t === 'auto' ? (this.media.matches ? 'dark' : 'light') : t;
+    return resolveTheme(t, this.media.matches);
   }
 
   private applyTheme(animate: boolean): void {
