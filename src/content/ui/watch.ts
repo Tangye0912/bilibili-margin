@@ -30,6 +30,8 @@ import { FilterRuntime } from '../filter-runtime';
 import { openBili } from '../navigation';
 import { ThemeWriter } from './theme-writer';
 import type { SkinKind } from '../routes';
+import { ID } from '../ids';
+import { returnToNative } from '../native-mode';
 
 // IconMCP headphones, normalized from its 16-unit grid to the shared 24-unit wrapper.
 const LISTEN_ICON = '<g data-iconmcp="headphones" transform="scale(1.5)" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.25 10 L2.25 8 A5.75 5.75 0 0 1 13.75 8 L13.75 10"/><rect x="2.25" y="9" width="3.25" height="4.75" rx="1"/><rect x="10.5" y="9" width="3.25" height="4.75" rx="1"/></g>';
@@ -64,14 +66,14 @@ export class WatchSkin {
     de.classList.add('margin-skin', `margin-${kind}`);
 
     // Shader 背景：独立宿主，fixed 铺满、z-index -1，在 B 站内容之下、画布底色之上
-    const bgHost = h('div', { id: 'margin-bg' });
+    const bgHost = h('div', { id: ID.bg });
     const bgRoot = bgHost.attachShadow({ mode: 'open' });
     bgRoot.append(h('style', {}, css));
     this.bgApp = h('div', { class: 'app bgwrap' }, this.bg.el);
     bgRoot.append(this.bgApp);
     de.append(bgHost);
 
-    this.host = h('div', { id: 'margin-watch-top' });
+    this.host = h('div', { id: ID.watchTop });
     const root = this.host.attachShadow({ mode: 'open' });
     guardTyping(this.host);
     root.append(h('style', {}, css));
@@ -99,7 +101,7 @@ export class WatchSkin {
       { id: 'home', title: '回首页', cat: '跳转', icon: ICONS.logo, run: () => { location.href = 'https://www.bilibili.com/'; } },
       { id: 'later', title: '稍后再看', cat: '跳转', icon: ICONS.later, keys: ['watchlater'], run: () => later.open() },
       { id: 'history', title: '观看历史', cat: '跳转', icon: ICONS.history, run: () => open('https://www.bilibili.com/history') },
-      { id: 'off', title: '本次回到 B 站原版', cat: '操作', icon: ICONS.exit, keys: ['原版'], run: () => { sessionStorage.setItem('margin:off', '1'); location.reload(); } },
+      { id: 'off', title: '本次回到 B 站原版', cat: '操作', icon: ICONS.exit, keys: ['原版'], run: () => { returnToNative(); } },
     ]);
     const cm = createContextMenu();
     this.head = createHeader({
@@ -115,7 +117,7 @@ export class WatchSkin {
         'separator',
         { title: '收藏', icon: ICONS.fav, run: () => this.fav.open() },
         { title: '稍后', icon: ICONS.later, run: () => later.open() },
-        { title: '原版', icon: ICONS.exit, run: () => { sessionStorage.setItem('margin:off', '1'); location.reload(); } },
+        { title: '原版', icon: ICONS.exit, run: () => { returnToNative(); } },
       ],
     });
     this.head.el.querySelector('[aria-label="听歌"]')?.setAttribute('data-tip', '听歌模式');

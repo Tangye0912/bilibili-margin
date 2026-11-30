@@ -274,6 +274,11 @@ describe('单一校验器（ADR-0004）：loadSettings 和 sanitizeSettings 走�
     expect(sanitizeSettings({ bg: {} })?.bg.pool).toEqual([]);
     expect(DEFAULTS).toEqual(sanitizeSettings({}));
   });
+
+  it('顶栏入口名只接受 HEAD_ITEMS 里的；排序类设置保留用户顺序', async () => {
+    store.set('margin:settings', { headHide: ['大会员', '不存在的入口', '投稿'], headOrder: ['动态', '历史', 'bogus', '分区', '动态'] });
+    expect(await loadSettings()).toMatchObject({ headHide: ['大会员', '投稿'], headOrder: ['动态', '历史', '分区'] });
+  });
 });
 
 describe('枚举表与标签', () => {

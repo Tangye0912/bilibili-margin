@@ -3,6 +3,8 @@ import { mountUpdateNotice } from './update-notice';
 import { mountUpdateReminder } from './update-reminder';
 import { attachNavigationGlass } from './navigation-glass';
 import { loadSettings, resolveTheme } from '../../shared/settings';
+import { ID } from '../ids';
+import { returnToNative } from '../native-mode';
 import { BackgroundLayer } from '../bg/background';
 import { h, icon, ICONS, guardTyping } from '../dom';
 import { createHeader, type Header, SITE_LINKS } from './header';
@@ -39,7 +41,7 @@ export class PageShell {
   private themeWriter = new ThemeWriter();
 
   constructor(public settings: Settings, kind: string) {
-    this.host = h('div', { id: 'margin-root' });
+    this.host = h('div', { id: ID.root });
     this.root = this.host.attachShadow({ mode: 'open' });
     guardTyping(this.host);
     this.root.append(h('style', {}, css + '\n' + pagesCss));
@@ -71,7 +73,7 @@ export class PageShell {
     });
     this.sunMoon = this.head.sunMoon;
     this.main = h('main', { class: `main tk tk-${kind}` });
-    const exit = h('button', { class: 'ghost small', type: 'button', onclick: () => { sessionStorage.setItem('margin:off', '1'); location.reload(); } }, '本次回到 B 站原版');
+    const exit = h('button', { class: 'ghost small', type: 'button', onclick: () => { returnToNative(); } }, '本次回到 B 站原版');
     this.app = h('div', { class: 'app','data-glass':settings.glass },
       this.bg.el, this.head.el, this.main,
       h('button', { type: 'button', class: 'page-back-top', 'aria-label': '返回顶部', onclick: () => this.app.scrollTo({ top: 0, behavior: this.settings.reduceMotion ? 'instant' : 'smooth' }) }, icon(ICONS.arrowUp)),

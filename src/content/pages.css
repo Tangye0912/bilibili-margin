@@ -1,22 +1,6 @@
-html.margin-skin {
-  /* movements.dev「Smooth Shadows」：size+intensity 合成的 6 层软阴影 + 0.5px 发丝环；「Perfect Corner Radius」：内圆角 = 外圆角 − 间距 */
-  --shadow-rgb: 24 22 20; --hair: 1px; --ring: 0 0 0 var(--hair) rgb(0 0 0 / .06);
-  --sh-xs: 0 1px 1px rgb(var(--shadow-rgb) / 0.05), 0 2px 2px rgb(var(--shadow-rgb) / 0.04), 0 5px 3px rgb(var(--shadow-rgb) / 0.03), 0 8px 3px rgb(var(--shadow-rgb) / 0.01);
-  --sh-sm: 0 2px 4px rgb(var(--shadow-rgb) / 0.06), 0 7px 7px rgb(var(--shadow-rgb) / 0.05), 0 16px 9px rgb(var(--shadow-rgb) / 0.03), 0 29px 11px rgb(var(--shadow-rgb) / 0.01);
-  --sh-md: 0 4px 8px rgb(var(--shadow-rgb) / 0.08), 0 14px 14px rgb(var(--shadow-rgb) / 0.07), 0 32px 19px rgb(var(--shadow-rgb) / 0.04), 0 57px 22px rgb(var(--shadow-rgb) / 0.01);
-  --sh-lg: 0 7px 14px rgb(var(--shadow-rgb) / 0.12), 0 27px 25px rgb(var(--shadow-rgb) / 0.1), 0 60px 34px rgb(var(--shadow-rgb) / 0.06), 0 106px 41px rgb(var(--shadow-rgb) / 0.02);
-}
-html.margin-skin[data-margin-theme="dark"] {
-  --shadow-rgb: 0 0 0; --ring: 0 0 0 var(--hair) rgb(255 255 255 / .12);
-  --sh-xs: 0 1px 1px rgb(var(--shadow-rgb) / 0.13), 0 2px 2px rgb(var(--shadow-rgb) / 0.11), 0 5px 3px rgb(var(--shadow-rgb) / 0.07), 0 8px 3px rgb(var(--shadow-rgb) / 0.02);
-  --sh-sm: 0 2px 4px rgb(var(--shadow-rgb) / 0.15), 0 7px 7px rgb(var(--shadow-rgb) / 0.13), 0 16px 9px rgb(var(--shadow-rgb) / 0.08), 0 29px 11px rgb(var(--shadow-rgb) / 0.02);
-  --sh-md: 0 4px 8px rgb(var(--shadow-rgb) / 0.2), 0 14px 14px rgb(var(--shadow-rgb) / 0.18), 0 32px 19px rgb(var(--shadow-rgb) / 0.1), 0 57px 22px rgb(var(--shadow-rgb) / 0.03);
-  --sh-lg: 0 7px 14px rgb(var(--shadow-rgb) / 0.31), 0 27px 25px rgb(var(--shadow-rgb) / 0.27), 0 60px 34px rgb(var(--shadow-rgb) / 0.16), 0 106px 41px rgb(var(--shadow-rgb) / 0.05), 0 166px 45px rgb(var(--shadow-rgb) / 0.01);
-}
-@media (min-resolution: 2dppx) { html.margin-skin { --hair: .5px; } }
-/* 映间 MARGIN · 搜索页与其他页面（全局样式）
-   html.margin-skin：所有接管的非首页页面；html.margin-search / margin-page：分页面版式。
-   html.margin-has-bg：铺了 Shader 背景，页面底色让出来。 */
+/* 映间 MARGIN · 搜索页与其他页面（全局样式）。
+   阴影 / 发丝环令牌（--sh-*、--ring、--hair）不在这里：这份文件总是紧跟 watch.css 注入同一个 <style>，
+   令牌以 watch.css 开头为唯一来源。 */
 
 #margin-bg { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
 html:not(.margin-has-bg) #margin-bg { display: none; }

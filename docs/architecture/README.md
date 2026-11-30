@@ -69,13 +69,14 @@ MARGIN 是 Chrome MV3 扩展（兼容 Firefox 140+），重设计 B 站首页、
 | DOM 工具（`h` / `icon` / `svg` / `fmt*` / `guardTyping`）与图标路径表 | `src/content/dom.ts`、`src/content/icon-library.ts` | kernel 层，无 DOMPurify；网络 HTML 清洗单独在 `ui/highlight.ts` |
 | 开场动画门控状态 | `src/content/intro-gate.ts` | 背景、天气、小电视眼睛和开场动画共用的状态 |
 | 天气数据模型 | `src/content/api/weather-model.ts` | Open-Meteo 与中央气象台两个数据源共用 |
-| 挂载点 DOM id | `src/content/ids.ts`（规划中，见任务池 T-B4-4） | CSS 内保留字面量 |
+| 挂载点 DOM id / 「回到原版」会话标记 | `src/content/ids.ts`、`src/content/native-mode.ts` | CSS 内保留 id 字面量；MAIN 世界脚本保留 `margin:off` 字面量 |
+| 模态层骨架（遮罩 / inert / 焦点陷阱 / 关闭） | `src/content/ui/sheet.ts` `createSheetLayer()` | `createSheet` 与设置页都建在它上面 |
 | B 站 JSON GET / 表单 POST / csrf / https | `src/content/api/http.ts` | `getJSON` / `getWbi` / `postForm` / `postJSON` / `csrf()` / `https()`；其他文件只 import |
 | 外部可选服务请求 | `src/shared/privacy.ts` `optionalFetch` | 唯一的隐私门控 + 超时 |
 | SW 请求排队 | `src/background/sw.ts` `serial` | 读写 `margin:activity` 必须经过它 |
 | 运行时消息 | `src/shared/messages.ts`：`MarginMessage` 联合 + `MESSAGE_KINDS` + `sendToBackground()` | 新增消息种类：加类型 → 并入联合 → 登记 `MESSAGE_KINDS`（漏登记编译期报错）；sw.ts 只认 `MESSAGE_KINDS`；心跳（不等回复）除外 |
 | 主世界 ↔ 隔离世界通信 | `localStorage['margin:cdn' | 'margin:autoplay-ext' | 'margin:off']` | MAIN 世界无法 import，属必要裸字符串 |
-| 设计令牌（Shadow DOM） | `src/content/styles/01-base.css` | 亮 DOM 镜像 `--m-*` 在 `watch.css`，`pages.css:1-16` 为重复（T-UI-2） |
+| 设计令牌（Shadow DOM） | `src/content/styles/01-base.css` | 亮 DOM 镜像 `--m-*` 与阴影令牌在 `watch.css`（`pages.css` 总是紧随其后注入同一 `<style>`） |
 | 页面模块清单 | `src/content/pages/` 目录本身 | `build.mjs` 从目录派生；`main.ts` 的 `Pages` 键由 `check:arch` 校验一致 |
 
 ## 4. 状态所有权

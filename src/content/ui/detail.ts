@@ -19,6 +19,7 @@ import type { Video } from '../api/feed';
 import type { FilterRuntime } from '../filter-runtime';
 import { targetOfVideo } from '../filter-targets';
 import type { DetailKind } from '../routes';
+import { ID } from '../ids';
 
 interface Author { mid: number; name: string; face: string; sign: string; fans: number; following: boolean; official: string }
 
@@ -149,7 +150,7 @@ async function authorCard(mid: number): Promise<Author | null> {
 }
 
 export class DetailAside {
-  readonly host = h('div', { id: 'margin-aside' });
+  readonly host = h('div', { id: ID.aside });
   private root: ShadowRoot;
   private aside = h('aside', { 'aria-label': '作者与目录' });
   private main: HTMLElement | null = null;

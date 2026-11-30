@@ -6,6 +6,8 @@ import { followClassics, resetClassics } from '../api/space';
 import { followedVideos } from '../api/dyn';
 import { account } from '../api/account';
 import { HOME_TABS, HOME_TAB_LABELS, loadSettings, normalizeHomeOrder, resolveTheme, saveSettings, type HomeSection, type Settings } from '../../shared/settings';
+import { ID } from '../ids';
+import { returnToNative } from '../native-mode';
 import { BATCH_QUEUE_MAX, batchCount, batchIndexOf, batchStartOf, newContentStart, trimmedStart } from '../../shared/batch';
 import { BackgroundLayer } from '../bg/background';
 import { FilterRuntime } from '../filter-runtime';
@@ -100,7 +102,7 @@ export class MarginApp {
   constructor(private settings: Settings) {
     this.tab = settings.homeDefaultTab;
     this.filter = new FilterRuntime(settings);
-    this.host = h('div', { id: 'margin-root' });
+    this.host = h('div', { id: ID.root });
     this.root = this.host.attachShadow({ mode: 'open' });
     guardTyping(this.host);
     this.root.append(h('style', {}, css));
@@ -258,7 +260,7 @@ export class MarginApp {
       { id: 'live', title: '直播', cat: '跳转', icon: ICONS.live, keys: ['live', 'zhibo'], run: () => openBili('https://live.bilibili.com/') },
       { id: 'message', title: '消息', cat: '跳转', icon: ICONS.message, run: () => openBili('https://message.bilibili.com/') },
       { id: 'history', title: '观看历史', cat: '跳转', icon: ICONS.history, run: () => openBili('https://www.bilibili.com/history') },
-      { id: 'off', title: '本次回到 B 站原版', cat: '操作', icon: ICONS.exit, keys: ['原版', '关闭'], run: () => { sessionStorage.setItem('margin:off', '1'); location.reload(); } },
+      { id: 'off', title: '本次回到 B 站原版', cat: '操作', icon: ICONS.exit, keys: ['原版', '关闭'], run: () => { returnToNative(); } },
     ]);
     const cm = createContextMenu();
     const head = createHeader({ onTheme: () => this.toggleTheme(), onSearch: (q, origin) => palette.open(q, origin), onSettings: () => this.panel.sheet.open(), msgRemind: () => this.settings.msgRemind, filter: this.filter, tabs: [
@@ -311,7 +313,7 @@ export class MarginApp {
 
     const exit = h('button', {
       class: 'ghost small home-exit', type: 'button', title: '本次回到 B 站原版首页', 'aria-label': '本次回到 B 站原版首页',
-      onclick: () => { sessionStorage.setItem('margin:off', '1'); location.reload(); },
+      onclick: () => { returnToNative(); },
     }, icon(ICONS.exit), h('span', {}, '原版'));
 
     const footer = h('footer', { class: 'foot' }, h('span', {}, '映间 MARGIN · 非 B 站官方'));

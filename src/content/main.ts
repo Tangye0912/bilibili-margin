@@ -18,6 +18,8 @@ import { installAppNavigation } from './navigation';
 import { setSponsorSkip } from './sponsor-skip';
 import { applyAppearance } from './appearance';
 import { guardWatchSearchKeys } from './watch-search-keys';
+import { ID, KEYBOARD_HOSTS } from './ids';
+import { markOff, offBySession, takeOffReason } from './native-mode';
 import { detailKind, isFeed, isHistory, isHome, isLive, isLiveHome, isMessage, isPage, isSearch, isSpaceAppPath, isWatch, offByUrl, redesignPage, spaceMatch, type SkinKind } from './routes';
 
 // Firefox：内容脚本自带的 fetch 以扩展身份发请求，B 站接口收不到登录 cookie（一直显示未登录）。
@@ -54,12 +56,11 @@ const startupSettings = (): Promise<Settings> => bootSettings ??= loadSettings()
 
 const HIDE_CSS = 'html{background:#111!important;overflow:hidden!important}body{display:none!important}@media (prefers-color-scheme: light){html{background:#f5f4f1!important}}';
 
-/** 文档级全局 CSS：过滤标记、广告规则、减少动画；和换皮 CSS 分开注入 */
-const GLOBAL_CSS_ID = 'margin-global-css';
+/** 文档级全局 CSS：过滤标记、广告规则、减少动画；和换肤 CSS 分开注入 */
 function mountGlobalCss(): void {
-  if (document.getElementById(GLOBAL_CSS_ID)) return;
+  if (document.getElementById(ID.globalCss)) return;
   const st = document.createElement('style');
-  st.id = GLOBAL_CSS_ID;
+  st.id = ID.globalCss;
   st.textContent = globalCss;
   document.documentElement.append(st);
 }
@@ -71,7 +72,7 @@ let airborneGeneration = 0;
 
 /** 设置开关映射到文档级 class；HTML 只负责命中 CSS，具体逻辑在各自组件里 */
 function applyGlobalUi(s: Settings): void {
-  const active = s.enabled && !sessionStorage.getItem('margin:off') && !offByUrl();
+  const active = s.enabled && !offBySession() && !offByUrl();
   applyAppearance(s,active && redesignOn(s));
   installAppNavigation(active);
   setSponsorSkip(active && s.sponsorSkip);
@@ -100,7 +101,7 @@ function applyGlobalUi(s: Settings): void {
 /** document_start 时先把原页面藏起来，避免闪一下原版 */
 function hideOriginal(): HTMLStyleElement {
   const hide = document.createElement('style');
-  hide.id = 'margin-hide';
+  hide.id = ID.hide;
   hide.textContent = HIDE_CSS;
   document.documentElement.append(hide);
   return hide;
@@ -123,10 +124,10 @@ function skinStyle(kind: SkinKind | 'live-home', theme: string): HTMLStyleElemen
   const dk = kind === 'page' ? detailKind() : null;
   if (dk) { de.classList.add('margin-detail'); de.dataset.marginDetail = dk; }
   de.dataset.marginTheme = resolveTheme(theme as Theme, matchMedia('(prefers-color-scheme: dark)').matches);
-  let st = document.getElementById('margin-watch-css') as HTMLStyleElement | null;
+  let st = document.getElementById(ID.watchCss) as HTMLStyleElement | null;
   if (!st) {
     st = document.createElement('style');
-    st.id = 'margin-watch-css';
+    st.id = ID.watchCss;
     st.textContent = watchCss + '\n' + pagesCss + '\n' + detailCss + '\n' + liveCss;
     de.append(st);
   }
@@ -134,7 +135,7 @@ function skinStyle(kind: SkinKind | 'live-home', theme: string): HTMLStyleElemen
 }
 function unskin(kind: SkinKind | 'live-home'): void {
   const de = document.documentElement;
-  document.getElementById('margin-watch-css')?.remove();
+  document.getElementById(ID.watchCss)?.remove();
   de.classList.remove('margin-skin', `margin-${kind}`, 'margin-has-bg', 'margin-detail', 'margin-detail-narrow', 'margin-vote');
   delete de.dataset.marginTheme;
   delete de.dataset.marginDetail;
@@ -142,7 +143,7 @@ function unskin(kind: SkinKind | 'live-home'): void {
 
 /** 直播首页保留原生导航和布局，只同步主题样式，无需加载播放页界面模块。 */
 async function startLiveHome(): Promise<void> {
-  if (sessionStorage.getItem('margin:off') || offByUrl()) { backPill(); return; }
+  if (offBySession() || offByUrl()) { backPill(); return; }
   const mirror = skinMirror();
   if (mirror !== '0') skinStyle('live-home', mirror || 'auto');
   let settings = await startupSettings().catch(error => { unskin('live-home'); throw error; });
@@ -161,7 +162,7 @@ async function startLiveHome(): Promise<void> {
 }
 
 async function startWatch(kind: SkinKind = 'watch'): Promise<void> {
-  if (sessionStorage.getItem('margin:off') || offByUrl()) { backPill(); return; }
+  if (offBySession() || offByUrl()) { backPill(); return; }
   const mirror = skinMirror();
   // 首次访问还没有镜像，先按默认主题挂上圆角；读到关闭设置后立即撤回。
   if (mirror !== '0') skinStyle(kind, mirror || 'auto');
@@ -183,7 +184,7 @@ async function startWatch(kind: SkinKind = 'watch'): Promise<void> {
   if (dk) {
     load('detail').then((m) => m.mountDetail(dk, skin.filter)).catch((e) => {
       console.error('[MARGIN] 详情页侧栏加载失败：', e);
-      document.getElementById('margin-aside')?.remove();
+      document.getElementById(ID.aside)?.remove();
       document.documentElement.classList.add('margin-detail-narrow');
     });
   }
@@ -223,13 +224,12 @@ function spaceNative(): void {
  * 只在用户手动切回原版时出现；?margin=off 的链接不显示。
  */
 function backPill(): void {
-  const manual = sessionStorage.getItem('margin:off') === '1';
-  sessionStorage.removeItem('margin:off');
+  const manual = takeOffReason() === '1';
   if (!manual || window.top !== window) return;
   const put = () => {
-    if (document.getElementById('margin-back')) return;
+    if (document.getElementById(ID.back)) return;
     const b = document.createElement('button');
-    b.id = 'margin-back';
+    b.id = ID.back;
     b.type = 'button';
     b.textContent = '回到映间';
     b.title = '刚才切回了 B 站原版，点这里换回映间';
@@ -246,7 +246,7 @@ function backPill(): void {
 
 /** 键盘导航模式：按 Tab 后在映间的 Shadow DOM 宿主上标记 data-kbd，指针一按就撤销；样式里用 :host([data-kbd]) 给输入框外层画聚焦环 */
 function trackKeyboard(): void {
-  const hosts = () => ['margin-root', 'margin-watch-top'].map((id) => document.getElementById(id)).filter((e): e is HTMLElement => !!e);
+  const hosts = () => KEYBOARD_HOSTS.map((id) => document.getElementById(id)).filter((e): e is HTMLElement => !!e);
   addEventListener('keydown', (e) => { if (e.key === 'Tab') hosts().forEach((x) => { if (!('kbd' in x.dataset)) x.dataset.kbd = ''; }); }, true);
   addEventListener('pointerdown', () => hosts().forEach((x) => { if ('kbd' in x.dataset) delete x.dataset.kbd; }), true);
 }
@@ -254,7 +254,7 @@ function trackKeyboard(): void {
 async function start(): Promise<void> {
   mountGlobalCss();
   // hideAds 默认开启：先在 document_start 挂上，避免等异步设置时闪一下广告
-  if (!offByUrl() && !sessionStorage.getItem('margin:off')) document.documentElement.classList.add('margin-ads-hide');
+  if (!offByUrl() && !offBySession()) document.documentElement.classList.add('margin-ads-hide');
   injectFonts();
   trackKeyboard();
   startTracking(); // 足迹在所有 B 站页面记录，不只首页
@@ -277,7 +277,7 @@ async function start(): Promise<void> {
   if (isLive()) return startWatch('live');
   if (!isHome() && isPage()) return startWatch('page');
   if (!isHome()) return;
-  if (sessionStorage.getItem('margin:off') || offByUrl()) { backPill(); return; }
+  if (offBySession() || offByUrl()) { backPill(); return; }
   // Hide the original page as early as possible to avoid a flash.
   const hide = hideOriginal();
   const unmute = muteNative();
@@ -306,7 +306,7 @@ async function start(): Promise<void> {
 /** 接管式页面：先藏原版，再挂映间页面；设置里关掉「其他页面重设计」就保留原版 */
 async function takeover<M>(mod: Promise<M>, make: (m: M, s: Settings) => { shell: { host: HTMLElement }; update(s: Settings): void }, mute = true): Promise<void> {
   mod.catch(() => {});
-  if (sessionStorage.getItem('margin:off') || offByUrl()) { backPill(); return; }
+  if (offBySession() || offByUrl()) { backPill(); return; }
   const hide = hideOriginal();
   const unmute = mute ? muteNative() : () => {};
   const settings = await startupSettings();
@@ -339,7 +339,7 @@ async function guarded<T>(name: string, mount: () => Promise<T>, restore: () => 
     return await mount();
   } catch (e) {
     console.error('[MARGIN] 页面模块挂载失败，这一页回到 B 站原版：', name, e);
-    for (const id of ['margin-root', 'margin-watch-top', 'margin-bg']) document.getElementById(id)?.remove();
+    for (const id of [ID.root, ID.watchTop, ID.bg]) document.getElementById(id)?.remove();
     try { restore(); } catch { /* ignore */ }
     return null;
   }
@@ -351,10 +351,11 @@ function restoreNative(hide: HTMLStyleElement, muted: boolean): void {
   document.documentElement.style.removeProperty('background');
   // 挂载失败时连全局过滤/减少动画状态一起撤掉，真正回到原版
   document.documentElement.classList.remove('margin-ads-hide', 'margin-reduce', 'margin-ui-still');
-  document.getElementById('margin-global-css')?.remove();
+  document.getElementById(ID.globalCss)?.remove();
   if (!muted) return;
-  sessionStorage.setItem('margin:off', 'err');
-  location.reload();
+  // 刷新后要靠这个标记跳过接管；写不进去（存储被策略禁用）就不刷新，避免无限重载
+  markOff('err');
+  if (offBySession()) location.reload();
 }
 
 /** 映间被关掉但原版脚本已被拦：记下来，刷新一次让原版完整加载 */
@@ -398,7 +399,7 @@ function applyFont(s: Settings): void {
   set('--margin-player-rk', on && !s.playerCorners ? '0' : null);
   set('--margin-cfs', on && s.commentSize !== 14 ? `${s.commentSize}px` : null);
 }
-if (!offByUrl() && !sessionStorage.getItem('margin:off')) {
+if (!offByUrl() && !offBySession()) {
   startupSettings().then((s) => { applyFont(s); applyGlobalUi(s); }).catch(() => {});
   onSettingsChange((n, p) => {
     bootSettings = Promise.resolve(n);

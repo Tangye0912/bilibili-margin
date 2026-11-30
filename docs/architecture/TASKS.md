@@ -24,7 +24,7 @@
 | T-B2-2 | 枚举 `as const` 数组 + 派生类型 + `*_LABELS` + `optionsOf()`（含 `SHADER_IDS` 从 shaders.ts 迁入 shared）；`bg.shader` 入校验；settings-panel `segmented` 从数组派生；`app.ts` 首页标签复用 `HOME_TAB_LABELS` | A2 | done |
 | T-B2-3 | `resolveTheme(theme, prefersDark)` 替换 4 份 | A5 | done |
 | T-B2-4 | 依赖置灰收口：`palSpeedRow` 入 `deps` 表；`batchOpts`/`playbackNote` 统一在 `paintDeps()`，`watchRedesigned()` 对齐 `redesignEnabled(s,'watch')` 且文案/按钮随关闭的开关变化；`intervalOptions` 从 `UPDATE_INTERVALS` 派生；修正 watch.css:563 的 15px 回退 | A7 | done |
-| T-B2-5 | `HEAD_ITEMS` 类型化清单；校验 `headHide/headOrder` 成员；`OWN` 从清单派生；处理 `原版`/`足迹` 空操作 | A4 | todo |
+| T-B2-5 | `HEAD_ITEMS` 类型化清单（shared/settings.ts）；`headHide`/`headOrder` 用保留顺序的 `orderedEnumList` 校验成员；`SITE_LINKS` 以 `satisfies HeadItem[]` 锁定；`OWN` 类型化 | A4 | done（`原版`/`足迹` 空操作仍是 Q-2） |
 
 ## 批次 3 — HTTP / 消息 / 可观测性
 
@@ -42,14 +42,14 @@
 | ID | 任务 | 覆盖 | 状态 |
 | --- | --- | --- | --- |
 | T-B4-1b | 用 `content/dom.ts` 的 `h()` 替换 light-DOM 脚本里 6 处手写 SVG / 元素工厂（glass-folder、dynamic-glass、liquid-glass、folder-pocket、triple、weather、send-button、search-exact） | D5 | todo |
-| T-B4-2 | 删除 `pages.css:1-16` 重复令牌块 | D1 | todo |
-| T-B4-3 | `sheet.ts` 抽 `createSheetLayer()`；`settings-page.ts` 复用；`closeButton()` 统一 `sheet-x`/`dw-close` | D3 | todo |
-| T-B4-4 | `ids.ts` 常量化 8 个挂载点 id | B5 | todo |
+| T-B4-2 | 删除 `pages.css:1-16` 重复令牌块 | D1 | done |
+| T-B4-3 | `sheet.ts` 抽 `createSheetLayer()` + `closeButton()`；`settings-page.ts` 复用，分叉的 ~40 行模态逻辑删除 | D3 | done（抽屉的 `.dw-close` 语义不同——非模态、带 Esc 提示——保留） |
+| T-B4-4 | `ids.ts` 常量化 8 个挂载点 id + `MOUNTED_SELECTOR` / `KEYBOARD_HOSTS` | B5 | done |
 | T-B4-5 | `useDismiss()`（outside-click + Escape）收口 7 处 | D4 | todo |
-| T-B4-6 | 图标路径去重（sun/moon/back/headphones） | D8 | todo |
-| T-B4-7 | `takeover.css` → `styles/13-takeover.css`（纯搬迁，零层叠变化） | D7 | todo |
+| T-B4-6 | 图标路径去重（sun/moon/back/headphones） | D8 | dropped：music-icons 的 stroke-width 1.0 与图标库 1.2 是刻意的视觉差异，合并会改变聆听模式观感 |
+| T-B4-7 | `takeover.css` → `styles/13-takeover.css` | D7 | dropped：并入 `styles/index` 会让首页/播放页多加载 63KB；单独搬迁零收益 |
 | T-B4-8 | `#margin-bg` 不再注入全量 styles | D6 | todo（需视觉回归） |
-| T-B4-9 | 「原版」按钮 `sessionStorage+reload` 收口 | B7 | todo |
+| T-B4-9 | 「原版」按钮 `sessionStorage+reload` 收口 | B7 | done（`native-mode.ts`：`returnToNative()` / `offBySession()` / `takeOffReason()` / `markOff()`） |
 | T-B4-10 | 页面挂载协议统一到 `takeover()` | B6 | todo（中风险，需回归） |
 
 ## 批次 5 — 测试与工具链

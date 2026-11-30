@@ -1,7 +1,7 @@
 import type { HomeBit, HomeSection, Settings, ShaderId, Theme } from '../../shared/settings';
 import {
     ACCENTS, ACCENT_LABELS, BG_MODES, COMMENT_SIZES, BG_MODE_LABELS, BG_IMAGE_KEY, COLS, COL_LABELS, FAV_COLUMNS, FAV_COLUMN_LABELS, FEED_LAYOUTS, FEED_LAYOUT_LABELS, GLASS, GLASS_LABELS, HOME_BITS, HOME_BIT_LABELS, HOME_SECTIONS, HOME_SECTION_NAMES, HOME_TABS, HOME_TAB_LABELS, HOME_WIDTHS, HOME_WIDTH_LABELS, RADII, RADIUS_LABELS, REDESIGN_PAGES, REDESIGN_LABELS, SEARCH_STYLES, SEARCH_STYLE_LABELS, SHADER_IDS, THEMES, THEME_LABELS, TITLE_FONTS, TITLE_FONT_LABELS, UPDATE_INTERVALS, UPDATE_INTERVAL_LABELS, ZOOMS, ZOOM_LABELS,
-    clampPaletteSpeed, cleanFont, DEFAULTS, normalizeHomeOrder, optionsOf, replaceSettings, sanitizeSettings, saveSettings,
+    clampPaletteSpeed, cleanFont, DEFAULTS, normalizeHomeOrder, optionsOf, replaceSettings, sanitizeSettings, saveSettings, type HeadItem,
   } from '../../shared/settings';
 import { ACTIVITY_KEY, sanitizeActivity } from '../../shared/activity';
 import { importActivity } from '../footprint/store';
@@ -181,9 +181,10 @@ function buildSettingsPanel(sheet: SettingsPage, get: () => Settings, currentSha
   fontReset.addEventListener('click', () => { fontIn.value = ''; saveFont(); });
   const fontBox = h('div', { class: 'city-box' }, h('div', { class: 'city-row' }, fontIn, fontReset));
   // 顶栏入口（v0.47.1）：每行一个开关；B 站入口可以上下调顺序
-  const OWN: [string, string][] = [['收藏', ICONS.fav], ['稍后', ICONS.later], ['足迹', ICONS.heat], ['原版', ICONS.exit], ['投稿', ICONS.upload]];
+  /** 映间自己的顶栏入口（名字都属于 HEAD_ITEMS）；投稿按钮固定，不参与排序 */
+  const OWN: [HeadItem, string][] = [['收藏', ICONS.fav], ['稍后', ICONS.later], ['足迹', ICONS.heat], ['原版', ICONS.exit], ['投稿', ICONS.upload]];
   const headList = h('div', { class: 'hl', role: 'list', 'aria-label': '顶栏入口' });
-  const movable = [...SITE_LINKS.map((l) => [l.title,l.icon]),...OWN.filter(([title]) => title !== '投稿')];
+  const movable: [HeadItem, string][] = [...SITE_LINKS.map((l) => [l.title, l.icon] as [HeadItem, string]), ...OWN.filter(([title]) => title !== '投稿')];
   const siteOrder = (st: Settings) => [...st.headOrder.filter((t) => movable.some(([label]) => label === t)),...movable.map(([label]) => label).filter((t) => !st.headOrder.includes(t))];
   let paintedHead = '';
   const paintHead = () => {
@@ -194,7 +195,7 @@ function buildSettingsPanel(sheet: SettingsPage, get: () => Settings, currentSha
     const active = (headList.getRootNode() as Document | ShadowRoot).activeElement as HTMLElement | null;
     const focusLabel = active && headList.contains(active) ? active.getAttribute('aria-label') : null;
     const order = siteOrder(st);
-    const mkRow = (title: string, ic: string, i: number | null) => {
+    const mkRow = (title: HeadItem, ic: string, i: number | null) => {
       const on = !st.headHide.includes(title);
       const sw = toggle(on, `顶栏显示${title}`, (v) => save({ headHide: v ? get().headHide.filter((x) => x !== title) : [...get().headHide, title] }).then(paintHead));
       const mv = (d: number, label: string, paths: string) => {

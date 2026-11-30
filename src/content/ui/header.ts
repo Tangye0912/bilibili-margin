@@ -1,5 +1,5 @@
 import { every } from '../sched';
-import { loadSettings, onSettingsChange, type Settings } from '../../shared/settings';
+import { loadSettings, onSettingsChange, type HeadItem, type Settings } from '../../shared/settings';
 import { account, dynamicUpdates, resetDynamicBaseline, unreadTotal } from '../api/account';
 import { onMsgRead } from '../api/msg';
 import { h, icon, ICONS, setMarkup } from '../dom';
@@ -33,7 +33,7 @@ export interface Header {
 }
 
 /** B 站原版顶栏的那组入口：直播、大会员、消息、动态、历史、创作中心（消息和动态带未读角标） */
-export const SITE_LINKS: TabSpec[] = [
+export const SITE_LINKS = [
   { title: '分区', icon: ICONS.zone, href: 'https://www.bilibili.com/anime/' },
   { title: '直播', icon: ICONS.live, href: 'https://live.bilibili.com/' },
   { title: '大会员', icon: ICONS.vip, href: 'https://account.bilibili.com/big' },
@@ -41,7 +41,9 @@ export const SITE_LINKS: TabSpec[] = [
   { title: '动态', icon: ICONS.moments, href: 'https://t.bilibili.com/', id: 'dyn', run: resetDynamicBaseline },
   { title: '历史', icon: ICONS.history, href: 'https://www.bilibili.com/history' },
   { title: '创作中心', icon: ICONS.creator, href: 'https://member.bilibili.com/platform/home' },
-];
+] as const satisfies readonly TabSpec[];
+// 设置里 headHide / headOrder 只接受 HEAD_ITEMS 里的名字，这里的入口名必须在其中
+SITE_LINKS.map((l) => l.title) satisfies HeadItem[];
 
 type OpenSearch = (q: string, origin?: HTMLElement) => void;
 
@@ -160,15 +162,17 @@ export function createHeader(o: { tabs: TabItem[]; onTheme: () => void; onSearch
   // 默认保留旧版顺序；自定义排序包含个人入口时，各项按同一序列排列。
   const applyPrefs = (st: Settings) => {
     tabsNav.el.classList.toggle('et-labels', st.headLabels);
-    upload.hidden = st.headHide.includes('投稿');
-    const siteIdx = new Map(SITE_LINKS.map((l, i) => [l.title, i]));
+    // 按钮名来自 DOM 文本，按字符串比较
+    const hide: readonly string[] = st.headHide, saved: readonly string[] = st.headOrder;
+    upload.hidden = hide.includes('投稿');
+    const siteIdx = new Map<string, number>(SITE_LINKS.map((l, i) => [l.title, i] as [string, number]));
     const titles = tabsNav.buttons.map((b) => b.querySelector('span')?.textContent ?? '');
-    const personal = st.headOrder.some((t) => titles.includes(t) && !siteIdx.has(t));
+    const personal = saved.some((t) => titles.includes(t) && !siteIdx.has(t));
     const available = personal ? titles : SITE_LINKS.map((l) => l.title);
-    const order = [...st.headOrder.filter((t) => available.includes(t)),...available.filter((t) => !st.headOrder.includes(t))];
+    const order = [...saved.filter((t) => available.includes(t)), ...available.filter((t) => !saved.includes(t))];
     for (const b of tabsNav.buttons) {
       const t = b.querySelector('span')?.textContent ?? '';
-      b.hidden = t !== '设置' && st.headHide.includes(t);
+      b.hidden = t !== '设置' && hide.includes(t);
       b.style.order = personal || siteIdx.has(t) ? String(order.indexOf(t)) : '30';
     }
     tabsNav.el.querySelectorAll<HTMLElement>('.et-sep').forEach((x) => { x.style.order = '20'; x.hidden = personal || tabsNav.buttons.every((b) => b.hidden || !siteIdx.has(b.querySelector('span')?.textContent ?? '')); });

@@ -1,3 +1,4 @@
+import { ID } from './ids';
 export const WATCH_SEARCH_KEY = 'margin:watch-search-key';
 
 /** Register at document_start, before native capture listeners can consume search keys. */
@@ -6,7 +7,7 @@ export function guardWatchSearchKeys(): void {
     const field = event.composedPath()[0];
     if (!(field instanceof HTMLInputElement) || !field.matches('.cp-input > input')) return;
     const root = field.getRootNode();
-    if (!(root instanceof ShadowRoot) || root.host.id !== 'margin-watch-top') return;
+    if (!(root instanceof ShadowRoot) || root.host.id !== ID.watchTop) return;
 
     event.stopImmediatePropagation();
     if (event.type === 'keydown') {

@@ -77,6 +77,14 @@ export const FAV_COLUMN_LABELS: Record<Settings['favColumns'], string> = { 2: '2
 export const UPDATE_INTERVAL_LABELS: Record<number, string> = { 0: '关闭', 1: '1 小时', 6: '6 小时', 12: '12 小时', 24: '每天', 72: '3 天', 168: '每周' };
 export const HOME_BIT_LABELS: Record<HomeBit, string> = { search: '搜索框', date: '日期栏', refresh: '换一批', author: 'UP 主', views: '播放', danmaku: '弹幕', ago: '发布时间', dur: '时长', reason: '推荐理由' };
 
+/**
+ * 顶栏入口名（v0.47.1）：前 7 个是 B 站原版顶栏的入口（ui/header.ts SITE_LINKS），后 5 个是映间自己的
+ * （收藏 / 稍后 各页都有，足迹只在首页，原版只在播放页，投稿按钮固定不可隐藏）。
+ * headHide / headOrder 只接受这些名字；页面没有的入口开关后无效果，这是既有行为（见任务池 Q-2）。
+ */
+export const HEAD_ITEMS = ['分区', '直播', '大会员', '消息', '动态', '历史', '创作中心', '收藏', '稍后', '足迹', '原版', '投稿'] as const;
+export type HeadItem = typeof HEAD_ITEMS[number];
+
 /** 把枚举表 + 标签表转成 segmented() 需要的 `[字符串值, 标签]` 列表 */
 export function optionsOf<T extends string | number>(values: readonly T[], labels: Record<T, string>): [string, string][] {
   return values.map((v) => [String(v), labels[v]]);
@@ -156,8 +164,8 @@ export interface Settings {
   /** 数字、时间、UID 这些小字用等宽字体（v0.47，评论区：关掉宋体和 mono 少点 AI 味）；关掉后跟正文字体一致 */
   monoNum: boolean;
   /** 顶栏入口（v0.47.1，评论区：想隐藏分区、大会员这些、调顺序）：隐藏的入口名；B 站入口的顺序 */
-  headHide: string[];
-  headOrder: string[];
+  headHide: HeadItem[];
+  headOrder: HeadItem[];
   headLabels: boolean;
   feedLayout: typeof FEED_LAYOUTS[number];
   /** 内容缩放（v0.47.1，评论区：字有点小）：首页和接管页正文区整体放大，100 / 110 / 120 */
@@ -231,6 +239,13 @@ const strList = (maxLen: number, maxItems: number, unique = false): Rule<string[
 /** 枚举数组：只保留认识的值，按枚举表顺序输出，天然去重 */
 const enumList = <T extends string>(options: readonly T[]): Rule<T[]> => (v) =>
   (Array.isArray(v) ? options.filter((o) => (v as unknown[]).includes(o)) : []) as T[];
+/** 枚举数组但保留用户给的顺序（排序类设置用）：丢弃不认识的值，重复只算第一次 */
+const orderedEnumList = <T extends string>(options: readonly T[]): Rule<T[]> => (v) => {
+  if (!Array.isArray(v)) return [];
+  const seen = new Set<T>(), out: T[] = [];
+  for (const x of v) { if ((options as readonly string[]).includes(x) && !seen.has(x as T)) { seen.add(x as T); out.push(x as T); } }
+  return out;
+};
 /** 嵌套对象：不是对象就当空对象，再逐字段套规则 */
 function obj<S extends Record<string, Rule<unknown>>>(schema: S): Rule<{ [K in keyof S]: ReturnType<S[K]> }> {
   return (v) => {
@@ -300,8 +315,8 @@ const SCHEMA = {
   homeHide: enumList(HOME_BITS),
   titleFont: oneOf(TITLE_FONTS, 'serif'),
   monoNum: bool(true),
-  headHide: strList(16, 20, true),
-  headOrder: strList(16, 20, true),
+  headHide: orderedEnumList(HEAD_ITEMS),
+  headOrder: orderedEnumList(HEAD_ITEMS),
   headLabels: bool(false),
   feedLayout: oneOf(FEED_LAYOUTS, 'classic'),
   zoom: oneOf(ZOOMS, 100),

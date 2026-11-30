@@ -4,6 +4,7 @@ import type { FilterTarget } from './filter';
 import { parseCountText, parseDurationText } from '../shared/parse';
 import { cachedTags, ensureTags } from './tags';
 import type { SkinKind } from './routes';
+import { MOUNTED_SELECTOR } from './ids';
 
 /**
  * 原生页面（搜索 / 播放页推荐 / 热门排行 / 番剧）的屏蔽词过滤器。
@@ -108,7 +109,7 @@ export function startNativeFilter(kind: NativeKind, settings: Settings): () => v
     const next = new Set<HTMLElement>();
 
     for (const el of top) {
-      if (el.closest('#margin-root, #margin-watch-top, #margin-bg, #margin-aside')) continue;
+      if (el.closest(MOUNTED_SELECTOR)) continue;
       const target = targetOfNative(el, found.get(el)!);
       if (!target) continue;
       // 关键词也要能命中视频标签：缺标签时补拉一次，回来后再扫描并标记
