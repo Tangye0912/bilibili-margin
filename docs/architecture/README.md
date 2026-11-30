@@ -1,0 +1,101 @@
+# MARGIN 架构地图与依赖规则
+
+> 本文是架构的**权威来源**（Single Source of Truth）。模块边界、依赖方向和状态所有权以此为准；
+> 机器可执行的子集由 `scripts/check-architecture.mjs` 强制（`npm run check:arch`）。
+> 修改架构请同时更新本文、ADR 和检查脚本。
+
+## 1. 产品与运行时形态
+
+MARGIN 是 Chrome MV3 扩展（兼容 Firefox 140+），重设计 B 站首页、搜索、播放与阅读页，保留原生播放器。
+
+| 运行时 | 入口 | 构建 | 可用 API |
+| --- | --- | --- | --- |
+| 内容脚本（隔离世界，document_start） | `src/content/main.ts` → `content.js` (IIFE) | Vite lib | `chrome.*`、DOM、页面 `fetch`（Firefox 走 `content.fetch`） |
+| 按路由懒加载页面模块 | `src/content/pages/*.ts` → `pages/*.js` (ES) | Vite lib multi-entry | 同上；只能通过动态 `import(chrome.runtime.getURL(...))` 加载 |
+| 流光背景（WebGPU） | `src/content/bg/flux/index.ts` → `flux.js` | 单独打包 | 同上 |
+| MAIN 世界脚本（不可打包） | `public/cdn.js`、`public/comment-location.js`、`src/content/autoplay-ext.ts` → `autoplayExt.js` | 原样 / IIFE | 只能靠 `localStorage` / `CustomEvent` 与隔离世界通信，**不能 import TS 模块** |
+| Service Worker | `src/background/sw.ts` → `background.js` | Vite lib | `chrome.*`、`fetch`（`host_permissions`）、无 DOM |
+| 弹窗 | `src/popup/popup.ts` + `public/popup.html` | Vite lib | `chrome.*`、DOM |
+
+## 2. 分层与依赖方向
+
+```
+        ┌───────────────┐
+        │   src/shared  │  纯逻辑 + chrome.* 类型；无 DOM；被所有运行时引用
+        └───────┬───────┘
+     ┌──────────┼───────────────┐
+     ▼          ▼               ▼
+ background   popup          content
+                              │
+        ┌─────────────────────┼──────────────────────┐
+        ▼                     ▼                      ▼
+   content/core         content/pages          content/… 独立子系统
+   (kernel: dom-工具,   (路由懒加载页面：        (bg/, footprint/, api/)
+    sched, parse, motion, 只被 main.ts 动态       api/ 不依赖 ui/
+    navigation, tags,    import，不被其他         footprint/ 不依赖 core
+    routes, fonts)       静态引用)
+        │                     │
+        └──────────┬──────────┘
+                   ▼
+             content/ui  (Shadow DOM 组件；可依赖 core/api/bg/footprint/shared；不被它们反向依赖)
+```
+
+### 2.1 规则（`check:arch` 强制）
+
+| ID | 规则 | 理由 |
+| --- | --- | --- |
+| L1 | `shared/` 不得 import `content/`、`background/`、`popup/` | shared 被所有运行时打包，反向依赖会把 DOM/页面代码拉进 SW |
+| L2 | `background/` 不得 import `content/` 或 `popup/` | SW 无 DOM |
+| L3 | `content/api/` 不得 import `content/ui/` | 数据层不能依赖渲染层 |
+| L4 | `content/bg/`、`content/footprint/` 不得 import `content/ui/` | 子系统不得反向依赖组件层 |
+| L5 | `content/pages/*.ts` 不得被 `src/` 任何文件静态 import（仅允许 `typeof import()` 类型引用） | 页面模块按路由懒加载，静态引用会把它们拉回 `content.js` |
+| C1 | 不允许 import 循环（含 type-only） | 循环是职责泄漏的第一信号 |
+| P1 | `src/content/pages/*.ts` 文件名集合 ≡ `main.ts` 的 `Pages` 键 ≡ `build.mjs` 的 `PAGES` | 三者手工同步会在运行时 404 而非编译期报错 |
+
+### 2.2 已批准的例外
+
+无。若需新增例外，先写 ADR，再在 `check-architecture.mjs` 的 `ALLOWED` 表登记。
+
+## 3. 核心概念的权威实现（Canonical Registry）
+
+| 概念 | 权威位置 | 说明 |
+| --- | --- | --- |
+| 设置 schema / 默认值 / 校验 | `src/shared/settings.ts` | 唯一校验入口；UI 选项列表从这里派生 |
+| 存储 key | `src/shared/*` 各领域文件顶部 `export const *_KEY` | `margin:settings` 为 `SETTINGS_KEY`；禁止裸字符串 |
+| 页面识别谓词 / `detailKind` / `redesignPage` | `src/content/routes.ts` | 只依赖 `Location`，无 import |
+| 挂载点 DOM id | `src/content/ids.ts`（规划中，见任务池 T-UI-4） | CSS 内保留字面量 |
+| B 站 JSON GET / 表单 POST / csrf | `src/content/api/http.ts` | `getJSON` / `getWbi` / `postForm` / `postJSON` |
+| 外部可选服务请求 | `src/shared/privacy.ts` `optionalFetch` | 唯一的隐私门控 + 超时 |
+| SW 请求排队 | `src/background/sw.ts` `serial` | 读写 `margin:activity` 必须经过它 |
+| 运行时消息类型 | `src/shared/*` 各领域 `*Message` 类型（规划合并为 `shared/messages.ts`，T-INF-3） | |
+| 主世界 ↔ 隔离世界通信 | `localStorage['margin:cdn' | 'margin:autoplay-ext' | 'margin:off']` | MAIN 世界无法 import，属必要裸字符串 |
+| 设计令牌（Shadow DOM） | `src/content/styles/01-base.css` | 亮 DOM 镜像 `--m-*` 在 `watch.css`，`pages.css:1-16` 为重复（T-UI-2） |
+| 页面模块清单 | `src/content/pages/` 目录本身 | `build.mjs` 从目录派生 |
+
+## 4. 状态所有权
+
+| 状态 | 所有者 | 写入方 | 读取方 |
+| --- | --- | --- | --- |
+| `chrome.storage.local['margin:settings']` | `shared/settings.ts` | `saveSettings` / `replaceSettings` | 一律经 `loadSettings` / `onSettingsChange` |
+| `chrome.storage.local['margin:activity*']` | `background/footprint.ts` | 仅 SW（经 `serial`） | 内容侧经 `runtime.sendMessage({margin:'fp'})` |
+| `chrome.storage.session['margin:app-auth']` | `background/app-auth.ts` | 仅 SW | SW 内部 |
+| `chrome.storage.local['margin:bg-image' | 'margin:taste*' | 'margin:tag-cache' | ...]` | 各领域模块 | 各自 | 各自 |
+| `localStorage['margin:skin:<page>']` | `main.ts` | `setSkinMirror` | `main.ts`（document_start 防闪烁镜像） |
+| `sessionStorage['margin:off']` | `main.ts` | `main.ts` + 三处「原版」按钮 | `main.ts` |
+| `<html>` 上的 class / dataset（主题、圆角、字体） | `main.ts` `applyFont` + 各 shell `applyTheme` | 各自 | CSS |
+
+## 5. 测试体系
+
+| 层 | 位置 | 运行 | 覆盖 |
+| --- | --- | --- | --- |
+| 单元 | `tests/unit/*.test.ts` | `npm run test:unit` (vitest) | 纯逻辑：settings、filter、api 解析、footprint、weather |
+| 架构 | `scripts/check-architecture.mjs` + `tests/unit/architecture.test.ts` | `npm run check:arch` | 分层、循环、页面清单 |
+| 冒烟（Playwright） | `tests/*.mjs` | `node tests/x.mjs`，CI 见 `smoke.yml` | 离线伪造 B 站上的端到端行为与截图 |
+| 安全 | `scripts/security-checks.mjs` | `npm run security:check` | gitleaks / semgrep / osv |
+
+## 6. 相关文档
+
+- [PROGRESS.md](PROGRESS.md) — 每批重构的记录与验证证据
+- [TASKS.md](TASKS.md) — 待办任务池（含优先级、状态、待确认项）
+- [adr/](adr/) — 架构决策记录
+- [inventory.md](inventory.md) — 审计得出的重复实现 / 规范偏离清单（治理前基线）

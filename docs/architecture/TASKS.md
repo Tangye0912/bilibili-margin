@@ -1,0 +1,71 @@
+# 架构治理任务池
+
+> 状态：`todo` / `doing` / `done` / `blocked`(需确认) / `dropped`(记录原因)。
+> 优先级 = 价值 ÷ 风险。编号对应 inventory.md 的偏离条目。
+> 每个任务必须闭环：迁移调用方 → 删除旧实现 → 验证 → 防回归。
+
+## 批次 1 — 边界与权威来源（低风险、机械）
+
+| ID | 任务 | 覆盖 | 状态 |
+| --- | --- | --- | --- |
+| T-B1-1 | `md5.ts` 移至 `src/shared/`，更新 3 处 import | C1 | doing |
+| T-B1-2 | 删除死的 `palette` 设置（settings/app/shell/watch/background/tv-eyes/test） | A3 | doing |
+| T-B1-3 | 导出 `SETTINGS_KEY`；替换 sw.ts / privacy.ts / search-history.ts 裸字面量（search-history 改走 `onSettingsChange`）；`ui/update-reminder.ts` 用 `UPDATE_REMINDER_KEY`；导出 `LEGACY_ACTIVITY_KEY` 给 `ui/footprint.ts` | A6, C8 | doing |
+| T-B1-4 | 新建 `src/content/routes.ts`：所有页面谓词 + 唯一 `detailKind` + `currentVideo`；删除 `ui/detail.ts` 副本与 `main.ts:485` 第三份；`SkinKind` 迁出 `ui/watch.ts` | B1, B2, B3 | doing |
+| T-B1-5 | `build.mjs`：PAGES 由目录派生；Vite 基础配置抽成 `base()` | E5 | doing |
+| T-B1-6 | `scripts/check-architecture.mjs`（L1–L5, C1, P1）+ `npm run check:arch`，接入 `build` 与 CI；`tests/unit/routes.test.ts`、`architecture.test.ts` | E6 | doing |
+
+## 批次 2 — 设置域归一
+
+| ID | 任务 | 覆盖 | 状态 |
+| --- | --- | --- | --- |
+| T-B2-1 | 单一校验器：字段 schema 表，`merge = fill(sanitize(raw))`；删除 52 行覆盖块；未知键丢弃 | A1 | todo |
+| T-B2-2 | 枚举 `as const` 数组 + 派生类型 + `Record` 标签（含 `SHADER_IDS` 从 shaders.ts 迁入 shared）；`merge` 校验 `bg.shader`；settings-panel `segmented` 从数组派生；`app.ts` 首页标签复用 `homeDefaultTab` 标签 | A2 | todo |
+| T-B2-3 | `resolveTheme(theme, prefersDark)` 替换 4 份 | A5 | todo |
+| T-B2-4 | 依赖置灰表收口：`playbackSection` 用 `redesignEnabled`；3 处 ad-hoc 分支并入 `deps`；`intervalOptions` 从 `UPDATE_INTERVALS` 派生；修正 watch.css:563 的 15px 回退 | A7 | todo |
+| T-B2-5 | `HEAD_ITEMS` 类型化清单；校验 `headHide/headOrder` 成员；`OWN` 从清单派生；处理 `原版`/`足迹` 空操作 | A4 | todo |
+
+## 批次 3 — HTTP / 消息 / 可观测性
+
+| ID | 任务 | 覆盖 | 状态 |
+| --- | --- | --- | --- |
+| T-B3-1 | `http.ts` 导出 `csrf()`、`https()`；删 5 份 csrf、6 份 https；`fav.ts post` → `postForm`；`account.ts` → `nav().catch(()=>null)` | C2 | todo |
+| T-B3-2 | `src/shared/messages.ts`：`MarginMessage` 联合 + `send()`；合并 3 个 send 助手与 6 处裸字面量；sw.ts 从类型派生 kind 列表；`claim-update-reminder` 统一 `{ok,state}` | C3 | todo |
+| T-B3-3 | `serial()` 合并到一处 | C5 | todo |
+| T-B3-4 | 统一日志前缀 `[MARGIN]`；SW 顶层 `.catch` 加日志 | C6 | todo |
+| T-B3-5 | `parseCount`/duration 解析/格式化/pad2/HH:MM/dayKey 归一（相对时间阈值差异需确认） | C7 | todo |
+| T-B3-6 | `ui/update-reminder.ts`、`settings-panel` 等通过消息读 activity，不直读 storage | C9 | blocked：需产品确认导出是否必须绕过队列 |
+
+## 批次 4 — UI / 设计系统
+
+| ID | 任务 | 覆盖 | 状态 |
+| --- | --- | --- | --- |
+| T-B4-1 | 拆 `dom.ts`：`dom-core.ts`（h/svg/icon/guardTyping/fmt*）与 `dom.ts`（highlight/DOMPurify）；替换 6 处手写工厂 | D5 | todo |
+| T-B4-2 | 删除 `pages.css:1-16` 重复令牌块 | D1 | todo |
+| T-B4-3 | `sheet.ts` 抽 `createSheetLayer()`；`settings-page.ts` 复用；`closeButton()` 统一 `sheet-x`/`dw-close` | D3 | todo |
+| T-B4-4 | `ids.ts` 常量化 8 个挂载点 id | B5 | todo |
+| T-B4-5 | `useDismiss()`（outside-click + Escape）收口 7 处 | D4 | todo |
+| T-B4-6 | 图标路径去重（sun/moon/back/headphones） | D8 | todo |
+| T-B4-7 | `takeover.css` → `styles/13-takeover.css`（纯搬迁，零层叠变化） | D7 | todo |
+| T-B4-8 | `#margin-bg` 不再注入全量 styles | D6 | todo（需视觉回归） |
+| T-B4-9 | 「原版」按钮 `sessionStorage+reload` 收口 | B7 | todo |
+| T-B4-10 | 页面挂载协议统一到 `takeover()` | B6 | todo（中风险，需回归） |
+
+## 批次 5 — 测试与工具链
+
+| ID | 任务 | 覆盖 | 状态 |
+| --- | --- | --- | --- |
+| T-B5-1 | `tests/harness.mjs`：`launchExtension`/`workerOf`/`seedSettings`/`check`/`report`；逐文件迁移 110 个冒烟测试；清理临时 profile | E1, E2 | todo |
+| T-B5-2 | `tsconfig` 覆盖 tests（独立 `tsconfig.tests.json` 或扩展 include） | E3 | todo |
+| T-B5-3 | 删除死工具：`acquire-security-tools.mjs`、`search-contrast.py`、8 个别名脚本、`comment-layout --baseline`；`security:check` 接入 CI | E7 | todo |
+| T-B5-4 | 19 个孤儿测试：纳入 CI 或标记 local-only（`scripts/run-smoke.mjs` 统一入口） | E4 | todo（需 CI 验证） |
+| T-B5-5 | 解除 `weather↔weather-cn`、`dyn-pop↔filter-targets` type 循环；`bg/background.ts → ui/` 反向 | E8 | todo |
+
+## 待确认事项（产品 / 重大决策）
+
+| ID | 事项 | 影响 | 状态 |
+| --- | --- | --- | --- |
+| Q-1 | `RedesignPage`（用户开关 4 页）与实际页面族（≥7）不对齐：`read`/`space`/`message`/`history` 都归 `watch` 布尔管且不受 `pageOff` 约束 | 是否拆分开关属产品决策 | blocked |
+| Q-2 | `headHide` 中 `原版`/`足迹` 在非首页为空操作：隐藏选项还是让开关生效？ | UI 行为 | blocked |
+| Q-3 | 相对时间阈值：`fmtAgo`（30 天切日期）vs `dyn-pop ago`（7 天切）是否有意 | 文案 | blocked |
+| Q-4 | 19 个孤儿测试中 `reliability`/`search-glass` 等从未在 Linux CI 跑过，纳入 CI 可能首次失败 | CI 时间与稳定性 | blocked |
