@@ -120,6 +120,7 @@ function moduleReferences(absFile) {
 
 /**
  * 分析 rootDir。返回 { files, graph: Map<file, Set<file>>, violations: string[] }。
+ * 顺带检查 tests/：冒烟测试必须经 tests/harness.mjs 启动浏览器（T1），不得再手写 launchPersistentContext。
  */
 export function analyze(rootDir) {
   const root = resolve(rootDir);
@@ -130,6 +131,15 @@ export function analyze(rootDir) {
   const graph = new Map(files.map((f) => [f, new Set()]));
   const staticGraph = new Map(files.map((f) => [f, new Set()]));
   const violations = [];
+
+  // T1：测试启动器唯一
+  const testsDir = join(base, 'tests');
+  if (existsSync(testsDir)) {
+    for (const name of readdirSync(testsDir)) {
+      if (!name.endsWith('.mjs') || name === 'harness.mjs' || name === 'mocks.mjs' || name.startsWith('firefox-')) continue;
+      if (readFileSync(join(testsDir, name), 'utf8').includes('launchPersistentContext(')) violations.push(`[test-harness] tests/${name} 手写了 launchPersistentContext，请改用 tests/harness.mjs 的 launchExtension()`);
+    }
+  }
 
   for (const abs of walk(root)) {
     const file = rel(abs);

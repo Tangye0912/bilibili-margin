@@ -73,4 +73,16 @@ describe('analyze：违规 fixture 必须被报出来', () => {
     write('src/content/main.ts', "type Pages = { home: typeof import('./pages/home') };\nexport const load = () => import('./pages/home');\n");
     expect(analyze(join(d, 'src')).violations).toEqual([]);
   });
+
+  it('冒烟测试不得手写 launchPersistentContext（harness 是唯一启动器；harness / mocks / firefox fixture 除外）', () => {
+    const d = fresh();
+    write('src/content/a.ts', 'export const a = 1;\n');
+    write('tests/harness.mjs', 'chromium.launchPersistentContext();\n');
+    write('tests/mocks.mjs', 'x\n');
+    write('tests/firefox-interop.mjs', 'chromium.launchPersistentContext();\n');
+    write('tests/good.mjs', "import { launchExtension } from './harness.mjs';\n");
+    expect(analyze(join(d, 'src')).violations).toEqual([]);
+    write('tests/bad.mjs', 'chromium.launchPersistentContext();\n');
+    expect(analyze(join(d, 'src')).violations).toEqual(['[test-harness] tests/bad.mjs 手写了 launchPersistentContext，请改用 tests/harness.mjs 的 launchExtension()']);
+  });
 });

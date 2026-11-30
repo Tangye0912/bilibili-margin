@@ -53,6 +53,7 @@ MARGIN 是 Chrome MV3 扩展（兼容 Firefox 140+），重设计 B 站首页、
 | P1 | `src/content/pages/*.ts` 文件名集合 ≡ `main.ts` 的 `Pages` 键；`build.mjs` 从目录派生清单 | 手工同步会在运行时 404 而非编译期报错 |
 | K1 | `content/core`（kernel）、`content/bg/`、`content/footprint/`、`content/api/` 不得依赖 `content/ui/`；需要共用的类型/状态下沉到 kernel（`content/*.ts`）或 `shared/` | UI 是最上层；kernel 在所有 content 子层之下 |
 | K2 | 只按路由懒加载的胶水代码放在 `content/pages/`（如 `pages/space-hooks.ts`），不放在 kernel | kernel 会被打进每个入口脚本 |
+| T1 | `tests/*.mjs` 不得手写 `launchPersistentContext`，统一用 `tests/harness.mjs` 的 `launchExtension()`（harness / mocks / Firefox fixture 除外） | 启动选项与清理逻辑只有一处 |
 
 ### 2.2 已批准的例外
 
