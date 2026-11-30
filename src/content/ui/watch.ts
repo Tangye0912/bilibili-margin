@@ -19,6 +19,7 @@ import { createLaterDrawer } from './drawer';
 import { createScrollRuler } from './scroll-ruler';
 import { skinComments } from './comment-skin';
 import css from '../styles/index';
+import bgCss from '../bg/background.css?inline';
 import { mountUpdateNotice } from './update-notice';
 import { mountSearchControls } from './search-controls';
 import { attachNavigationGlass } from './navigation-glass';
@@ -65,10 +66,11 @@ export class WatchSkin {
     // 全局换皮样式（watch.css + pages.css）由入口脚本在 document_start 挂上（见 main.ts skinStyle），这里只补类名
     de.classList.add('margin-skin', `margin-${kind}`);
 
-    // Shader 背景：独立宿主，fixed 铺满、z-index -1，在 B 站内容之下、画布底色之上
+    // Shader 背景：独立宿主，fixed 铺满、z-index -1，在 B 站内容之下、画布底色之上。
+    // 这里只注入背景层需要的精简样式（bg/background.css），不是整份 styles/index。
     const bgHost = h('div', { id: ID.bg });
     const bgRoot = bgHost.attachShadow({ mode: 'open' });
-    bgRoot.append(h('style', {}, css));
+    bgRoot.append(h('style', {}, bgCss));
     this.bgApp = h('div', { class: 'app bgwrap' }, this.bg.el);
     bgRoot.append(this.bgApp);
     de.append(bgHost);

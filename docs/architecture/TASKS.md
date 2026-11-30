@@ -41,16 +41,16 @@
 
 | ID | 任务 | 覆盖 | 状态 |
 | --- | --- | --- | --- |
-| T-B4-1b | 用 `content/dom.ts` 的 `h()` 替换 light-DOM 脚本里 6 处手写 SVG / 元素工厂（glass-folder、dynamic-glass、liquid-glass、folder-pocket、triple、weather、send-button、search-exact） | D5 | todo |
+| T-B4-1b | 用 `content/dom.ts` 的 `h()` 替换 light-DOM 脚本里 6 处手写 SVG / 元素工厂 | D5 | dropped：剩余的 `createElementNS` 都是滤镜 / 图标的命令式构建（liquid-glass、triple、weather 等），改成标记字符串收益约 30 行却有视觉风险；`createElement` 的其余用法是 canvas / style / 宿主节点，不是 `h()` 的重复 |
 | T-B4-2 | 删除 `pages.css:1-16` 重复令牌块 | D1 | done |
 | T-B4-3 | `sheet.ts` 抽 `createSheetLayer()` + `closeButton()`；`settings-page.ts` 复用，分叉的 ~40 行模态逻辑删除 | D3 | done（抽屉的 `.dw-close` 语义不同——非模态、带 Esc 提示——保留） |
 | T-B4-4 | `ids.ts` 常量化 8 个挂载点 id + `MOUNTED_SELECTOR` / `KEYBOARD_HOSTS` | B5 | done |
-| T-B4-5 | `useDismiss()`（outside-click + Escape）收口 7 处 | D4 | todo |
+| T-B4-5 | `useDismiss()`（outside-click + Escape）收口 7 处 | D4 | dropped：各处是 1–2 行的监听注册，作用域（window / document / root）、捕获与否、按打开动态注册、焦点归还都刻意不同；参数化的 helper 不能封装复杂性，只是把差异挪进选项 |
 | T-B4-6 | 图标路径去重（sun/moon/back/headphones） | D8 | dropped：music-icons 的 stroke-width 1.0 与图标库 1.2 是刻意的视觉差异，合并会改变聆听模式观感 |
 | T-B4-7 | `takeover.css` → `styles/13-takeover.css` | D7 | dropped：并入 `styles/index` 会让首页/播放页多加载 63KB；单独搬迁零收益 |
 | T-B4-8 | `#margin-bg` 不再注入全量 styles | D6 | todo（需视觉回归） |
 | T-B4-9 | 「原版」按钮 `sessionStorage+reload` 收口 | B7 | done（`native-mode.ts`：`returnToNative()` / `offBySession()` / `takeOffReason()` / `markOff()`） |
-| T-B4-10 | 页面挂载协议统一到 `takeover()` | B6 | todo（中风险，需回归） |
+| T-B4-10 | 页面挂载协议统一到 `takeover()` | B6 | dropped（保留 B6 记录）：`WatchSkin` 自挂载两个宿主的顺序与 `MarginApp` 的 `host` 直出都是加载顺序敏感的，统一需要视觉回归；`guarded()` 的清理列表已经共享，三处 `onSettingsChange` 守卫各 1 行 |
 
 ## 批次 5 — 测试与工具链
 
@@ -59,7 +59,7 @@
 | T-B5-1 | `tests/harness.mjs`：`launchExtension`（viewport / locale / args / deviceScaleFactor / colorScheme / executablePath / optionalWorker / profile 复用 / override / mocks）/ `outDir` / `workerOf` / `seeder`；110 个 Chromium 冒烟测试迁移，临时 profile 由 harness 清理 | E1, E2 | done（2 个 Firefox fixture 测试不适用） |
 | T-B5-2 | `tsconfig.json` 覆盖 `tests/unit`、`tests/fixtures`、`tests/*-entry.ts`（新增 `@types/node`，`allowJs` 以解析 `.mjs` 脚本导入）；修正暴露出的 5 处测试类型问题 | E3 | done |
 | T-B5-3 | 删除死工具：`tests/search-contrast.py`（无引用）；`acquire-security-tools.mjs` 挂到 `npm run security:tools`（是 `security:check` 的 Windows 装机助手，不是死代码）；`test:*` 别名保留（本地分组运行有价值）；`security:check` 接入 CI 需先验证 runner 上能装 gitleaks/osv/semgrep | E7 | done（CI 接入 blocked：需 CI 验证） |
-| T-B5-4 | 19 个孤儿测试：纳入 CI 或标记 local-only（`scripts/run-smoke.mjs` 统一入口） | E4 | todo（需 CI 验证） |
+| T-B5-4 | 19 个孤儿测试：纳入 CI 或标记 local-only | E4 | 部分：`scripts/run-smoke.mjs` 提供 `npm run test:smoke:all`（本地一键跑完）与 `test:smoke:list`（列出 110 个在 CI / 18 个只在本地）；是否把 18 个纳入 CI 仍是 Q-4 |
 | T-B5-5 | 解除 `weather↔weather-cn`、`dyn-pop↔filter-targets` type 循环；`bg/background.ts → ui/` 反向 | E8 | done（见 T-B1-7） |
 
 ## 待确认事项（产品 / 重大决策）

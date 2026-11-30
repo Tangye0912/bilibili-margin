@@ -80,3 +80,23 @@
 | 6 | 独立复审（review-b4）：无行为回归；采纳 `restoreNative` 防重载守卫、删除未使用的 `closeButton` 参数与接口字段 | 复审后 tsc / vitest 482 / check:arch / build / settings-page / reliability / page-redesign ✓ |
 
 决定放弃：T-B4-6 图标去重（stroke-width 差异是刻意的）、T-B4-7 `takeover.css` 搬迁（并入 styles 会扩大注入范围）。
+
+### Batch 5 — 测试 harness 与解析助手（round 2）
+
+| 步骤 | 内容 | 验证 |
+| --- | --- | --- |
+| 1 | `tests/harness.mjs`：`launchExtension({ name, viewport, locale, args, deviceScaleFactor, colorScheme, executablePath, optionalWorker, profile, override, mocks })` → `{ ctx, worker, seed, close, profile }`，`outDir`、`extDir`；临时 profile 由 harness 清理（重试 + 尽力而为），worker 拿不到时也关闭浏览器 | 1 个手工迁移验证后并行 4 组委托迁移 |
+| 2 | 110 个 Chromium 冒烟测试迁移到 harness（2 个 Firefox fixture 测试不适用）；每个迁移后的测试都实际运行并通过（含 4 个性能测试串行跑） | 110/110 exit 0；`search-controls` 在 main 上同样失败（孤儿测试，Q-4） |
+| 3 | `content/parse.ts` → `shared/parse.ts`，新增 `parseCount`（开头必须是数字，否则 0）与 `parseClock`（宽松时长）；删除 rank.ts / space.ts / app-feed.ts 的 3 份 parseCount 与 2 份时长解析 | `tests/unit/parse.test.ts` |
+| 4 | 独立复审（review-b5，自动比对 110 个文件的新旧启动选项 + 14 个逐行 diff）：迁移忠实；修复 harness 3 处健壮性问题（worker 查找失败不关浏览器、`rmSync` 无重试、feed-preferences 的 `close()` 遮蔽真实错误）、update-notice 从 `extDir()` 读 manifest、`parseCount` 改为锚定匹配以保持 app-feed 旧语义 | 复审后 7 个冒烟 + tsc / vitest 484 / check:arch / build ✓ |
+
+已知的刻意偏差（记录在案）：原来硬编码 `delivery/…` 的测试现在尊重 `SMOKE_OUT`；原来 `launchPersistentContext('')` 无 viewport 的测试显式传 Playwright 默认 1280×720；`reducedMotion: 'no-preference'` / `acceptDownloads: true` 作为 Playwright 默认值删除；原来只认 `channel:'chromium'` 的测试现在也认 `CHROMIUM_PATH`（CI 未设置该变量，无影响）。
+
+### Batch 6 — 背景层样式与本地全量冒烟（round 3）
+
+| 步骤 | 内容 | 验证 |
+| --- | --- | --- |
+| 1 | `#margin-bg` 宿主原来注入整份 `styles/index`（172KB）只为拿 `.app` 令牌和 `.bg` 的十几条规则；新增 `bg/background.css`（≈1.5KB，注释标明与 `01-base` / `02-header` / `08-home-search` 的对应块），`watch.ts` 的背景宿主改用它 | 计算样式探针：主题 × 模式（fixed / off / random）× 减少动画 共 12 格，改前改后逐属性一致（唯一差异是背景层的 `font-family`，该层无文本）；watch-startup / watch-screen / effect-controls / sun-moon / background-url / watch-toolbar / watch-auto-mode / header-material / smoke / live-home-theme / search-return 11/11 PASS |
+| 2 | `scripts/run-smoke.mjs` + `npm run test:smoke:all` / `test:smoke:list`：本地顺序跑完所有冒烟测试并汇总；列出 110 个在 CI、18 个只在本地（Q-4 的输入） | `--list` 输出与审计一致 |
+
+本轮用 Deletion Test 复核后放弃的项（理由见 TASKS）：T-B4-1b（命令式 SVG 滤镜工厂改 `h()` 收益小、有视觉风险）、T-B4-5（`useDismiss` 只是把差异挪进选项）、T-B4-10（挂载协议统一需视觉回归，收益是 3 行守卫）。

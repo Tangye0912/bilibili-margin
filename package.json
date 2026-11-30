@@ -34,6 +34,8 @@
     "test:watch-later": "node tests/watch-later-groups.mjs",
     "test:space-charging": "node tests/space-charging.mjs",
     "test:unit": "vitest run --dir tests",
+    "test:smoke:all": "node scripts/run-smoke.mjs",
+    "test:smoke:list": "node scripts/run-smoke.mjs --list",
     "test:privacy": "node tests/privacy-preview.mjs",
     "security:check": "node scripts/security-checks.mjs",
     "security:tools": "node scripts/acquire-security-tools.mjs",

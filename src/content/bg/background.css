@@ -1,0 +1,29 @@
+/*
+ * 播放页背景层（#margin-bg）专用的精简样式。
+ * 这个宿主里只有 .app.bgwrap > .bg（canvas / 自定义图 / 渐变遮罩），以前注入的是整份 styles/index（172KB），
+ * 只为了拿到 .app 的令牌和 .bg 的十几条规则；这里只保留这两部分，语义与 01-base / 02-header 中的对应规则一致。
+ * 改这里的规则时同步检查 styles/01-base.css 的 .app 令牌块和 styles/02-header.css 的 background 块。
+ */
+:host { all: initial; }
+.app {
+  --ease-out: cubic-bezier(.23, 1, .32, 1);
+  --canvas: #f5f4f1;
+  position: fixed; inset: 0; z-index: 2147483000; overflow: hidden auto;
+  background: var(--canvas); color-scheme: light;
+  -webkit-font-smoothing: antialiased;
+}
+.app[data-theme="dark"] { --canvas: #111112; color-scheme: dark; }
+* { box-sizing: border-box; }
+/* background（与 styles/02-header.css 的 background 块一致） */
+.bg { position: fixed; inset: 0; z-index: 0; pointer-events: none; opacity: var(--bg-o, .6); transition: opacity .6s var(--ease-out); }
+.bg canvas, .bg-img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.bg-img { background: center / cover no-repeat; display: none; }
+.bg[data-mode="image"] .bg-img { display: block; }
+.bg[data-mode="image"] canvas, .bg[data-mode="off"] { display: none; }
+.bg[data-composite] { opacity: 1; transition: none; }
+.bg[data-composite] .bg-scrim { display: none; }
+/* 汇流的 2D 点线层：合成模式下 GL 自己处理强度，叠层按强度单独变淡 */
+.bg[data-composite] canvas.gate { opacity: var(--bg-o, .6); }
+.bg-scrim { position: absolute; inset: 0; background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--canvas) 55%, transparent) 55%, color-mix(in srgb, var(--canvas) 88%, transparent)); }
+/* 减少动画（与 styles/08-home-search.css 的 .margin-reduce 块一致） */
+.app.margin-reduce *, .app.margin-reduce *::before, .app.margin-reduce *::after { animation-duration: .001ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; transition-delay: 0s !important; }
