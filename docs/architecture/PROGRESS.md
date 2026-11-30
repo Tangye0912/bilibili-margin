@@ -41,3 +41,17 @@
 | 3 | `settings-panel.ts` 14 个 `segmented` 与首页部件开关改为从枚举表派生；依赖置灰：`palSpeedRow` 入 `deps` 表，`batchOpts`/`playbackNote` 统一在 `paintDeps()`；新增 `watchRedesigned()` 对齐 `redesignEnabled(s,'watch')` | settings-dependencies / settings-page / settings-thumbnails / app-auth-* / smoke / page-redesign / watch-auto-mode / home-width / effect-controls / background-url / new-feedback 12/12 PASS |
 | 4 | `resolveTheme` 替换 app / shell / watch / main 4 份；`watch.css:563` 回退 15px → 14px（与 `DEFAULTS.commentSize` 一致，同一提交引入的笔误） | |
 | 5 | 独立复审（review-b2，含 3500 输入/字段差分模糊测试）：旧 `sanitizeSettings` ≡ 新 `fill`；`loadSettings` 仅对垃圾类型输入收紧（符合预期）。修复 `playbackNote` 在"播放页单独关闭"状态的文案与按钮语义、`strList` 去重顺序、1 处死 `?.` | 复审后重跑 tsc / vitest / build / settings 冒烟 ✓ |
+
+### Batch 3 — HTTP / 消息 / 可观测性
+
+目标：B 站请求原语与运行时消息各有唯一实现；后台不再静默吞错。
+
+| 步骤 | 内容 | 验证 |
+| --- | --- | --- |
+| 1 | `api/http.ts` 导出 `csrf()` / `https()`；删除 5 份 csrf、6 份 https 副本与 9 处内联 `.replace(/^http:/)`；`fav.ts` 的 `post()` 副本改用 `postForm`；`ui/shell.ts` 不再导出 csrf/https（detail/message/space 改从 api/http 取）。`account.ts` 保留独立 fetch（`nav()` 有记忆化，合并会改变新鲜度） | tsc ✓ vitest ✓ |
+| 2 | 新建 `shared/messages.ts`：`MESSAGE_KINDS` + `MarginMessage` 联合 + 编译期断言 + `sendToBackground()`（8 s 超时）；12 个发送站点迁移（store.ts 自带的超时实现删除；appfeed 推荐流 / 不感兴趣给 20 s）；sw.ts 门控与类型从 `MESSAGE_KINDS` 派生，删除本地 `OpenVideoTabMessage` 与 `handle()` 转发；心跳保持 fire-and-forget | `tests/unit/messages.test.ts` 3 用例；481 全过 |
+| 3 | 日志前缀统一 `[MARGIN]`（3 处）；sw.ts 6 处顶层 `.catch(() => {})` 改为 `.catch(warn(...))` | |
+| 4 | 12 个单测的 `vi.mock(api/http)` 改为 `importOriginal` 局部 mock（fav/feed 现在从 http 取 `https`） | |
+| 5 | 独立复审（review-b3）：`https()` 两个旧变体仅在 `0/false/NaN` 输入上有差异（非现实值）；修复 3 项：`search.ts:57` 漏迁移、appfeed 网络型操作超时 8 s → 20 s、`open-release-page` 发送补 `.catch`；另修复 5 个文件各 1 个孤立 `\r`（导致 git 视为二进制、整文件 diff） | 复审后 tsc / vitest / check:arch / build / 6 个冒烟 ✓ |
+
+冒烟覆盖：favorites-loading / favorites-subscriptions / favorite-transfer / favorites-recovery / space-content / space-favorite-actions / message-media / message-loading / dynamic-replies / dynamic-inline-reply / watch-later-groups / card-watch-later / update-reminder-flow / heatmap-extension / feed-preferences / message-sync / weather-system / weather-offline / sponsor-skip / danmaku-jump / app-auth-remember / privacy-preview / smoke / header-feedback / app-auth-feedback / app-feed-time 26/26 PASS。

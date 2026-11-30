@@ -1,6 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { getJSON, postForm } from './http';
-
+import { getJSON, postForm, https } from './http';
 export type HistKind = 'all' | 'archive' | 'live' | 'article';
 export interface HistItem {
   kid: string; kind: string; title: string; cover: string; author: string; mid: number; face: string;
@@ -8,7 +7,6 @@ export interface HistItem {
 }
 export interface Cursor { max: number; view_at: number; business: string }
 
-const https = (u: unknown) => String(u ?? '').replace(/^\/\//, 'https://').replace(/^http:/, 'https:');
 
 function toItem(x: any): HistItem {
   const h = x.history ?? {};

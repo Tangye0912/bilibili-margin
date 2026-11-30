@@ -9,7 +9,8 @@ import { fmtAgo, fmtCount, fmtDuration, h, icon, ICONS } from '../dom';
 import type { Video } from '../api/feed';
 import { cardData } from './card';
 import { attachPreview } from './preview';
-import { csrf, PageShell } from './shell';
+import { PageShell } from './shell';
+import { csrf } from '../api/http';
 import { createFavorites } from './favorites';
 import { createLaterDrawer } from './drawer';
 import { createHistoryDrawer } from './history-drawer';
@@ -303,7 +304,7 @@ export class SpaceApp {
       // 不依赖 shell（空间页是独立 PageShell，顶层 Shell 可能没构造，panels 为空会导致点了没反应）
       const openPanel = (kind: 'fav' | 'hist' | 'later', fallback: string) => {
         try { drawers(this.shell.app, () => this.shell.settings)[kind].open(); }
-        catch (e) { console.warn('[映间] 抽屉打开失败，退回原页面', e); openBili(fallback); }
+        catch (e) { console.warn('[MARGIN] 抽屉打开失败，退回原页面', e); openBili(fallback); }
       };
       const tile = (label: string, ic: string, run: () => void) => {
         const b = h('button', {

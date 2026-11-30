@@ -17,6 +17,7 @@ import { appPoll, appQr, appRemember, appRevoke, appState } from '../api/appfeed
 import { clearLoc, loadLoc, savedLoc, setLoc as setLocWithName } from '../api/weather';
 import { createCityPicker } from './city-picker';
 import { forgetSearch } from '../api/search-history';
+import { sendToBackground } from '../../shared/messages';
 import { checkRelease, newerRelease, ReleaseRateLimited } from '../../shared/releases';
 
 export interface SettingsPanel { sheet: SettingsPage; sync(s: Settings): void }
@@ -52,7 +53,7 @@ function buildSettingsPanel(sheet: SettingsPage, get: () => Settings, currentSha
   const clearHistory = h('button', { type: 'button', class: 'ghost small', onclick: async () => {
     clearHistory.setAttribute('disabled', '');
     try {
-      const result = await chrome.runtime.sendMessage({ margin: 'privacy', op: 'history-forget' });
+      const result = await sendToBackground({ margin: 'privacy', op: 'history-forget' });
       if (!result?.ok) throw new Error();
       forgetSearch();
       say('搜索记录已清除');
@@ -615,7 +616,7 @@ function buildSettingsPanel(sheet: SettingsPage, get: () => Settings, currentSha
     } catch (error) {
       if (error instanceof ReleaseRateLimited) {
         const fallback = h('button', { type: 'button', class: 'ghost small', onclick: async () => {
-          const opened = await chrome.runtime.sendMessage({ margin: 'open-release-check' }).catch(() => null);
+          const opened = await sendToBackground({ margin: 'open-release-check' }).catch(() => null);
           if (!opened?.ok) updateStatus.textContent = '无法打开发布页检查，请查看更新日志。';
         } }, '通过官方发布页检查');
         updateStatus.replaceChildren('GitHub 更新接口已限流。', fallback);

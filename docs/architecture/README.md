@@ -69,10 +69,10 @@ MARGIN 是 Chrome MV3 扩展（兼容 Firefox 140+），重设计 B 站首页、
 | 开场动画门控状态 | `src/content/intro-gate.ts` | 背景、天气、小电视眼睛和开场动画共用的状态 |
 | 天气数据模型 | `src/content/api/weather-model.ts` | Open-Meteo 与中央气象台两个数据源共用 |
 | 挂载点 DOM id | `src/content/ids.ts`（规划中，见任务池 T-B4-4） | CSS 内保留字面量 |
-| B 站 JSON GET / 表单 POST / csrf | `src/content/api/http.ts` | `getJSON` / `getWbi` / `postForm` / `postJSON` |
+| B 站 JSON GET / 表单 POST / csrf / https | `src/content/api/http.ts` | `getJSON` / `getWbi` / `postForm` / `postJSON` / `csrf()` / `https()`；其他文件只 import |
 | 外部可选服务请求 | `src/shared/privacy.ts` `optionalFetch` | 唯一的隐私门控 + 超时 |
 | SW 请求排队 | `src/background/sw.ts` `serial` | 读写 `margin:activity` 必须经过它 |
-| 运行时消息类型 | `src/shared/*` 各领域 `*Message` 类型（规划合并为 `shared/messages.ts`，T-INF-3） | |
+| 运行时消息 | `src/shared/messages.ts`：`MarginMessage` 联合 + `MESSAGE_KINDS` + `sendToBackground()` | 新增消息种类：加类型 → 并入联合 → 登记 `MESSAGE_KINDS`（漏登记编译期报错）；sw.ts 只认 `MESSAGE_KINDS`；心跳（不等回复）除外 |
 | 主世界 ↔ 隔离世界通信 | `localStorage['margin:cdn' | 'margin:autoplay-ext' | 'margin:off']` | MAIN 世界无法 import，属必要裸字符串 |
 | 设计令牌（Shadow DOM） | `src/content/styles/01-base.css` | 亮 DOM 镜像 `--m-*` 在 `watch.css`，`pages.css:1-16` 为重复（T-UI-2） |
 | 页面模块清单 | `src/content/pages/` 目录本身 | `build.mjs` 从目录派生；`main.ts` 的 `Pages` 键由 `check:arch` 校验一致 |

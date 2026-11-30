@@ -182,7 +182,7 @@ export function createWeather(onPrivacy?: () => void): HTMLElement {
           onPrivacy ? h('button', { type: 'button', class: 'ghost small', onclick: onPrivacy }, '天气联网设置') : null));
         return;
       }
-      console.warn('[margin] weather', err);
+      console.warn('[MARGIN] weather', err);
       if (wx && wx.loc.lat === savedLoc()?.lat && wx.loc.lon === savedLoc()?.lon) {
         wx = { ...wx, cached: true, stale: true }; refreshFailed = true; render(); return;
       }

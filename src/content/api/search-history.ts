@@ -1,4 +1,5 @@
 import { loadSettings, onSettingsChange } from '../../shared/settings';
+import { sendToBackground } from '../../shared/messages';
 import { cleanHistory, SEARCH_HISTORY_KEY, type HistoryMessage, type SearchEntry } from '../../shared/privacy';
 
 const LEGACY_HISTORY_KEY = 'margin:search-history';
@@ -10,7 +11,8 @@ const notify = () => dispatchEvent(new Event('margin:search-history'));
 
 function ask(message: HistoryMessage, legacyRaw?: string): void {
   const current = ++revision;
-  chrome.runtime.sendMessage(message).then(response => {
+  sendToBackground(message).then((raw) => {
+    const response = raw as { ok?: boolean; legacyHandled?: boolean; entries?: unknown } | undefined;
     if (response?.ok && response.legacyHandled && legacyRaw !== undefined) {
       try {
         if (localStorage.getItem(LEGACY_HISTORY_KEY) === legacyRaw) localStorage.removeItem(LEGACY_HISTORY_KEY);

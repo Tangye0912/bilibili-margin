@@ -1,8 +1,12 @@
 /** App 推荐流（v0.48 实验）：页面这一侧只发消息给后台，后台去请求 app.bilibili.com */
 import { APP, appSign, parseCount, type AppItem, type AppMessage } from '../../shared/app-feed';
 import type { Video } from './feed';
+import { sendToBackground } from '../../shared/messages';
 
-const ask = <T>(m: AppMessage): Promise<T> => chrome.runtime.sendMessage(m) as Promise<T>;
+/** 推荐流 / 不感兴趣这两个操作后台要再去请求 app.bilibili.com，慢网络下 8 秒不够，给 20 秒；其余只读写存储 */
+const NETWORK_TIMEOUT = 20_000;
+
+const ask = <T>(m: AppMessage, timeoutMs = 8_000): Promise<T> => sendToBackground(m, timeoutMs) as Promise<T>;
 
 export interface AppState { authed: boolean; mid: number; exp: number; remember: boolean }
 export const appState = () => ask<AppState & { ok: boolean }>({ margin: 'app', op: 'state' });
@@ -38,7 +42,7 @@ const toVideo = (a: AppItem): Video => ({
 
 /** 取一批 App 推荐；idx 是上一批最后一张卡的 idx（第一批传 0） */
 export async function appRecommended(idx: number): Promise<{ list: Video[]; next: number; personal: boolean }> {
-  const r = await ask<{ ok: boolean; items?: AppItem[]; next?: number; personal?: boolean; error?: string }>({ margin: 'app', op: 'feed', idx });
+  const r = await ask<{ ok: boolean; items?: AppItem[]; next?: number; personal?: boolean; error?: string }>({ margin: 'app', op: 'feed', idx }, NETWORK_TIMEOUT);
   if (!r?.ok) throw new Error(r?.error || '推荐加载失败');
   return { list: (r.items ?? []).map(toVideo), next: r.next || idx, personal: !!r.personal };
 }
@@ -46,6 +50,6 @@ export async function appRecommended(idx: number): Promise<{ list: Video[]; next
 /** App 卡片的「不感兴趣」走 App 自己的反馈接口；没授权就只在本地隐藏 */
 export async function appDislike(v: Video, reason: 1 | 4, cancel = false): Promise<void> {
   if (!v.aid) return;
-  const r = await ask<{ ok: boolean; error?: string }>({ margin: 'app', op: 'dislike', aid: v.aid, mid: v.mid, reason, cancel });
+  const r = await ask<{ ok: boolean; error?: string }>({ margin: 'app', op: 'dislike', aid: v.aid, mid: v.mid, reason, cancel }, NETWORK_TIMEOUT);
   if (!r?.ok) throw new Error(r?.error === '未授权' ? '还没扫码授权 App 推荐' : r?.error || '反馈失败');
 }

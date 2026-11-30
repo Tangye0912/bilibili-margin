@@ -30,10 +30,10 @@
 
 | ID | 任务 | 覆盖 | 状态 |
 | --- | --- | --- | --- |
-| T-B3-1 | `http.ts` 导出 `csrf()`、`https()`；删 5 份 csrf、6 份 https；`fav.ts post` → `postForm`；`account.ts` → `nav().catch(()=>null)` | C2 | todo |
-| T-B3-2 | `src/shared/messages.ts`：`MarginMessage` 联合 + `send()`；合并 3 个 send 助手与 6 处裸字面量；sw.ts 从类型派生 kind 列表；`claim-update-reminder` 统一 `{ok,state}` | C3 | todo |
-| T-B3-3 | `serial()` 合并到一处 | C5 | todo |
-| T-B3-4 | 统一日志前缀 `[MARGIN]`；SW 顶层 `.catch` 加日志 | C6 | todo |
+| T-B3-1 | `http.ts` 导出 `csrf()`、`https()`；删 5 份 csrf、6 份 https、9 处内联 `.replace(/^http:/)`（shared/app-feed.ts 除外：shared 不能依赖 content）；`fav.ts post` → `postForm`。`account.ts` 保留独立 fetch（`nav()` 有记忆化，改变新鲜度） | C2 | done |
+| T-B3-2 | `src/shared/messages.ts`：`MarginMessage` 联合 + `MESSAGE_KINDS` + `sendToBackground()`；合并 `store.ts` 超时实现与 9 处裸 `sendMessage`；sw.ts 从 `MESSAGE_KINDS` 派生门控；`OpenVideoTabMessage` 迁入 shared。心跳 `beat.ts` 保持 fire-and-forget | C3 | done |
+| T-B3-3 | `serial()` 合并到一处 | C5 | dropped：sw.ts 与 app-auth.ts 是两个独立的临界区，共享实现会把它们耦合成一个队列 |
+| T-B3-4 | 统一日志前缀 `[MARGIN]`；SW 顶层 `.catch` 加日志 | C6 | done |
 | T-B3-5 | `parseCount`/duration 解析/格式化/pad2/HH:MM/dayKey 归一（相对时间阈值差异需确认） | C7 | todo |
 | T-B3-6 | `ui/update-reminder.ts`、`settings-panel` 等通过消息读 activity，不直读 storage | C9 | blocked：需产品确认导出是否必须绕过队列 |
 

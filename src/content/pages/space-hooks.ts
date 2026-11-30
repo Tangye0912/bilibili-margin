@@ -60,7 +60,7 @@ export function installSpaceHooks(): void {
     ev.preventDefault();
     ev.stopPropagation();
     try { ensure()[kind].open(); } catch (e) {
-      console.warn('[映间] 原生空间入口打开抽屉失败，放行原链接', e);
+      console.warn('[MARGIN] 原生空间入口打开抽屉失败，放行原链接', e);
       location.href = href;
     }
   }, true);

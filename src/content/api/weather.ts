@@ -5,6 +5,7 @@ import { loadSettings } from '../../shared/settings';
 import { AUTO_LOCATION_TTL, WEATHER_LOCATION_KEY, validLocation, type Loc, type WeatherLocation, type WeatherLocationMessage } from '../../shared/weather-location';
 import { localCities } from './weather-city-search';
 import type { WeatherKind, Wx, WxDay, WxHour } from './weather-model';
+import { sendToBackground } from '../../shared/messages';
 export type { Loc } from '../../shared/weather-location';
 
 const LOC_KEY = 'margin:weather-loc';
@@ -28,7 +29,7 @@ function acceptLocation(next: WeatherLocation): void {
 }
 
 async function locationMessage(message: WeatherLocationMessage): Promise<void> {
-  const reply = await chrome.runtime.sendMessage(message);
+  const reply = await sendToBackground(message) as { ok?: boolean; state?: WeatherLocation } | undefined;
   if (reply?.state) acceptLocation(reply.state);
   if (!reply?.ok) {
     if (reply?.state) throw new DOMException('天气位置已更改', 'AbortError');

@@ -4,6 +4,7 @@ import { cardData } from './card';
 import type { ContextMenu, MenuEntry } from './context-menu';
 import { toast } from './controls';
 import { ICONS } from '../dom';
+import { sendToBackground } from '../../shared/messages';
 import { openBili } from '../navigation';
 
 /** 视频卡片右键菜单：新标签打开、稍后再看、复制链接 / BV 号、UP 主空间、屏蔽 UP */
@@ -20,7 +21,7 @@ export function bindCardMenu(container: HTMLElement, cm: ContextMenu, toastRoot:
     const items: MenuEntry[] = [
       { label: '新标签页打开', icon: ICONS.arrow, shortcut: '↵', run: async () => {
         try {
-          const result = await chrome.runtime.sendMessage({ margin: 'open-video-tab', bvid: v.bvid });
+          const result = await sendToBackground({ margin: 'open-video-tab', bvid: v.bvid });
           if (result?.ok) return;
         } catch { /* 扩展重载后，旧页面的消息通道可能已失效 */ }
         toast(toastRoot(), '打开视频失败');

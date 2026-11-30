@@ -1,4 +1,4 @@
-import { getJSON, getWbi, postForm } from './http';
+import { getJSON, getWbi, postForm, https } from './http';
 
 export interface Video {
   bvid: string;
@@ -35,7 +35,7 @@ const toVideo = (v: any): Video => ({
   bvid: v.bvid,
   cid: Number(v.cid) || 0,
   title: v.title,
-  cover: String(v.pic || '').replace(/^http:/, 'https:'),
+  cover: https(v.pic),
   duration: Number(v.duration) || 0,
   author: v.owner?.name ?? '',
   mid: v.owner?.mid ?? 0,

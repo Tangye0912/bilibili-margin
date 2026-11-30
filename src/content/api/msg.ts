@@ -1,7 +1,6 @@
+import { https } from './http';
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const https = (u: unknown) => String(u ?? '').replace(/^\/\//, 'https://').replace(/^http:/, 'https:');
 const BASE = { build: '0', mobi_app: 'web' };
-
 /** 跨标签页「消息已读」信号。顶栏消息入口是 target=_blank，页内 CustomEvent 传不过去，
  *  消息在另一个标签页被读掉后，原页面的角标只能等 2 分钟轮询——借 chrome.storage.onChanged 广播。 */
 const MSG_READ_KEY = 'margin:msg-read';

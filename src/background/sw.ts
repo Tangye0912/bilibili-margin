@@ -6,6 +6,8 @@
 import { APP, FEED_BASE, appSign, toAppItem, type AppAuth, type AppItem, type AppMessage } from '../shared/app-feed';
 import { appAuthState, readAppAuth, rememberAppAuth, revokeAppAuth, saveAppAuth } from './app-auth';
 import { onSettingsChange } from '../shared/settings';
+import { isMessageKind, type MarginMessage } from '../shared/messages';
+
 import type { FpMessage } from '../shared/activity';
 import { getSponsorSegments } from './sponsor';
 import { handleFootprint } from './footprint';
@@ -20,28 +22,26 @@ import type { WeatherLocationMessage } from '../shared/weather-location';
 
 let queue: Promise<unknown> = Promise.resolve();
 const serial = <T>(fn: () => Promise<T>): Promise<T> => { const p = queue.then(fn, fn); queue = p.catch(() => {}); return p; };
+/** 后台没有页面可显示错误，顶层失败至少要在扩展的 service worker 控制台里留一行 */
+const warn = (what: string) => (e: unknown) => console.warn('[MARGIN] background:', what, e);
 const authReady = protectAuthStorage();
-void authReady.catch(() => {});
+void authReady.catch(warn('app-auth storage protection failed'));
 onSettingsChange((next, previous) => {
   if (!next.searchHistory) {
-    void serial(() => previous.searchHistory ? clearSearchHistory() : chrome.storage.local.remove(SEARCH_HISTORY_KEY)).catch(() => {});
+    void serial(() => previous.searchHistory ? clearSearchHistory() : chrome.storage.local.remove(SEARCH_HISTORY_KEY)).catch(warn('clear search history failed'));
   }
   // 更新周期变了就重新排期；刚打开周期时顺便查一次，不用等第一个闹钟
   if (previous.updateInterval !== next.updateInterval || previous.privacyExternal !== next.privacyExternal || previous.enabled !== next.enabled) {
-    void serial(() => syncSchedule()).then(() => (next.updateInterval ? runCheck() : undefined)).catch(() => {});
+    void serial(() => syncSchedule()).then(() => (next.updateInterval ? runCheck() : undefined)).catch(warn('update-reminder reschedule failed'));
   }
 });
 
 /* ---------- 定时检查更新并提醒（v0.61） ---------- */
 chrome.alarms.onAlarm.addListener(alarm => {
   if (alarm.name !== UPDATE_ALARM) return;
-  void serial(() => runCheck()).catch(() => {});
+  void serial(() => runCheck()).catch(warn('update check failed'));
 });
-void serial(initReminder).catch(() => {});
-
-async function handle(m: FpMessage): Promise<unknown> {
-  return handleFootprint(m);
-}
+void serial(initReminder).catch(warn('update-reminder init failed'));
 
 /* ---------- App 推荐流（v0.48 实验） ---------- */
 async function auth(): Promise<AppAuth | null> {
@@ -94,10 +94,8 @@ async function handleApp(m: AppMessage): Promise<unknown> {
   return { ok: false };
 }
 
-type OpenVideoTabMessage = { margin: 'open-video-tab'; bvid: string };
-
-chrome.runtime.onMessage.addListener((m: FpMessage | AppMessage | SponsorMessage | HistoryMessage | WeatherLocationMessage | OpenVideoTabMessage | { margin: 'claim-update-reminder' } | { margin: 'open-release-check' } | { margin: 'open-release-page'; url?: unknown }, sender, reply) => {
-  if (!m || !['app', 'fp', 'sponsor', 'privacy', 'weather-location', 'claim-update-reminder', 'open-video-tab', 'open-release-check', 'open-release-page'].includes(m.margin)) return;
+chrome.runtime.onMessage.addListener((m: MarginMessage, sender, reply) => {
+  if (!m || !isMessageKind(m.margin)) return;
   if (!trustedSender(sender, chrome.runtime.id)) { reply({ ok: false, error: '消息来源无效' }); return; }
   if (m.margin === 'claim-update-reminder') { serial(claimReminder).then(reply, () => reply(null)); return true; }
   if (m.margin === 'open-release-page') {
@@ -126,15 +124,15 @@ chrome.runtime.onMessage.addListener((m: FpMessage | AppMessage | SponsorMessage
   }
   if (m.margin === 'weather-location') { serial(() => handleWeatherLocation(m)).then(reply, () => reply({ ok: false, error: '天气位置保存失败' })); return true; }
   if (m.margin === 'privacy') { serial(() => handleHistory(m)).then(reply, () => reply({ ok: false, entries: [] })); return true; }
-  if (m && m.margin === 'sponsor') { getSponsorSegments(m.bvid).then((segments) => reply({ ok: true, segments }), () => reply({ ok: false })); return true; }
-  if (m && m.margin === 'app') { handleApp(m).then(reply, () => reply({ ok: false, error: '推荐请求失败，请稍后重试' })); return true; }
-  if (!m || m.margin !== 'fp') return;
-  serial(() => handle(m)).then(reply, (e) => reply({ ok: false, error: String(e) }));
+  if (m.margin === 'sponsor') { getSponsorSegments(m.bvid).then((segments) => reply({ ok: true, segments }), () => reply({ ok: false })); return true; }
+  if (m.margin === 'app') { handleApp(m).then(reply, () => reply({ ok: false, error: '推荐请求失败，请稍后重试' })); return true; }
+  if (m.margin !== 'fp') return;
+  serial(() => handleFootprint(m)).then(reply, (e) => reply({ ok: false, error: String(e) }));
   return true;
 });
 
 chrome.runtime.onInstalled.addListener(details => {
-  void serial(() => recordVersionInstall(details.reason, details.previousVersion)).catch(() => {});
+  void serial(() => recordVersionInstall(details.reason, details.previousVersion)).catch(warn('record install failed'));
   // v0.30 及更早的页面级节流戳，已不再使用
   chrome.storage.local.remove('margin:activity-tick').catch(() => {});
 });

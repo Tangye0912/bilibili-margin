@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { getJSON, getWbi } from './http';
+import { getJSON, getWbi, https as toHttps } from './http';
 import type { Video } from './feed';
 
 export interface SpaceInfo {
@@ -23,7 +23,7 @@ const https = (u: unknown) => {
   const s = String(u ?? '').trim();
   if (!s) return '';
   if (/^bfs\//.test(s) || /^\/bfs\//.test(s)) return `https://i0.hdslb.com/${s.replace(/^\//, '')}`;
-  return s.replace(/^\/\//, 'https://').replace(/^http:/, 'https:');
+  return toHttps(s);
 };
 
 export async function spaceInfo(mid: number, onBasic?: (info: SpaceInfo) => void): Promise<SpaceInfo> {

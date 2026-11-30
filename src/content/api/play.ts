@@ -1,4 +1,4 @@
-import { getJSON, getWbi } from './http';
+import { getJSON, getWbi, https } from './http';
 
 const cache = new Map<string, Promise<string | null>>();
 
@@ -8,7 +8,7 @@ export function previewUrl(bvid: string, cid: number): Promise<string | null> {
   if (!cache.has(key)) {
     cache.set(key, getWbi<{ durl?: { url: string }[] }>('/x/player/wbi/playurl', {
       bvid, cid, qn: 16, fnval: 1, fnver: 0, fourk: 0, platform: 'html5', high_quality: 1,
-    }).then((d) => d.durl?.[0]?.url?.replace(/^http:/, 'https:') ?? null).catch(() => null).then(url => {
+    }).then((d) => https(d.durl?.[0]?.url) || null).catch(() => null).then(url => {
       if (!url) cache.delete(key);
       return url;
     }));

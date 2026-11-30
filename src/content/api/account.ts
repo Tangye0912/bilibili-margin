@@ -1,4 +1,5 @@
-import { getJSON, getWbi } from './http';
+import { csrf, getJSON, getWbi, https } from './http';
+import { sendToBackground } from '../../shared/messages';
 import { unread } from './msg';
 
 /** 顶栏用到的账号信息：等级、硬币、B 币、大会员 */
@@ -14,7 +15,7 @@ export async function account(): Promise<Account | null> {
   if (!d?.isLogin) return null;
   const lv = d.level_info ?? {};
   return {
-    mid: d.mid, name: d.uname ?? '', face: String(d.face ?? '').replace(/^http:/, 'https:'),
+    mid: d.mid, name: d.uname ?? '', face: https(d.face),
     level: lv.current_level ?? 0, exp: lv.current_exp ?? 0, next: typeof lv.next_exp === 'number' ? lv.next_exp : 0,
     coins: d.money ?? 0, bcoin: d.wallet?.bcoin_balance ?? 0,
     vip: d.vipStatus === 1, vipLabel: d.vip_label?.text || (d.vipStatus === 1 ? '大会员' : ''), vipColor: d.vip?.nickname_color || '',
@@ -48,12 +49,10 @@ export async function dynamicUpdates(): Promise<number> {
 }
 export const resetDynamicBaseline = () => localStorage.removeItem(BASE_KEY);
 
-export const csrf = () => document.cookie.match(/(?:^|;\s*)bili_jct=([^;]+)/)?.[1] ?? '';
-
 /** 退出登录：和 B 站顶栏同一个接口 */
 export async function logout(): Promise<boolean> {
   const body = new URLSearchParams({ biliCSRF: csrf(), gourl: location.href });
   const r = await fetch('https://passport.bilibili.com/login/exit/v2', { method: 'POST', credentials: 'include', body }).then((x) => x.json()).catch(() => null);
-  if (r?.code === 0) await chrome.runtime.sendMessage({ margin: 'app', op: 'revoke' }).catch(() => {});
+  if (r?.code === 0) await sendToBackground({ margin: 'app', op: 'revoke' }).catch(() => {});
   return r?.code === 0;
 }

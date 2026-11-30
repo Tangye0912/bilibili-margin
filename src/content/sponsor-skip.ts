@@ -1,5 +1,6 @@
 import { every } from './sched';
 import { currentVideo } from './routes';
+import { sendToBackground } from '../shared/messages';
 import { sponsorRanges, type SponsorSegment, type SponsorMessage } from '../shared/sponsor';
 
 let stop: (() => void) | null = null;
@@ -63,7 +64,7 @@ export function setSponsorSkip(enabled: boolean): void {
       fetch(`https://api.bilibili.com/x/web-interface/view?bvid=${current.bvid}`, { credentials: 'include', signal: request.signal }).then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json();
       }),
-      chrome.runtime.sendMessage({ margin: 'sponsor', bvid: current.bvid } satisfies SponsorMessage),
+      sendToBackground<{ ok?: boolean; segments?: SponsorSegment[] }>({ margin: 'sponsor', bvid: current.bvid }),
     ]).then(([meta, result]) => {
       if (g !== gen || meta.code !== 0 || !result?.ok || !Array.isArray(result.segments)) return;
       const part = meta.data?.pages?.find((p: { page: number }) => p.page === current.part);

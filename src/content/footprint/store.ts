@@ -1,5 +1,6 @@
 /** Local activity and conservative Bilibili history estimates. */
 import { dayKey, hhmm, sanitizeActivity, type Activity, type DayRecord, type FpMessage } from '../../shared/activity';
+import { sendToBackground } from '../../shared/messages';
 export { dayKey, type Activity, type DayRecord };
 
 const ITEM_CAP = 20 * 60;
@@ -20,15 +21,9 @@ export const failedBackfill = (reason: BackfillReason): BackfillResult => ({ sta
 
 /** Reject both transport errors and an explicit { ok: false } from the worker. */
 async function send(m: FpMessage): Promise<{ ok: true; data?: unknown }> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const reply = await Promise.race([
-      chrome.runtime.sendMessage(m),
-      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('足迹后台响应超时')), 8_000); }),
-    ]);
-    if (!reply || reply.ok !== true) throw new Error('足迹后台未确认保存，请刷新页面后重试');
-    return reply;
-  } finally { if (timer !== undefined) clearTimeout(timer); }
+  const reply = await sendToBackground(m) as { ok?: unknown; data?: unknown } | undefined;
+  if (!reply || reply.ok !== true) throw new Error('足迹后台未确认保存，请刷新页面后重试');
+  return reply as { ok: true; data?: unknown };
 }
 
 export async function loadActivity(): Promise<Activity> {

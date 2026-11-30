@@ -1,5 +1,6 @@
 import { readReminder, UPDATE_REMINDER_KEY, type UpdateReminder } from '../../shared/update-reminder';
 import { toast } from './controls';
+import { sendToBackground } from '../../shared/messages';
 
 /**
  * 发现新版本时在页面里提醒一次（v0.61）。
@@ -21,9 +22,9 @@ export function mountUpdateReminder(app: HTMLElement): void {
     try {
       const saved = await readReminder();
       if (!saved || saved.seen) return;
-      const state: UpdateReminder | null = await chrome.runtime.sendMessage({ margin: 'claim-update-reminder' });
+      const state = await sendToBackground({ margin: 'claim-update-reminder' }) as UpdateReminder | null;
       if (!state?.tag) return;
-      toast(app, `映间有新版本 v${state.tag}`, { label: '查看发布页', run: () => { void chrome.runtime.sendMessage({ margin: 'open-release-page', url: state.url }); } });
+      toast(app, `映间有新版本 v${state.tag}`, { label: '查看发布页', run: () => { void sendToBackground({ margin: 'open-release-page', url: state.url }).catch(() => {}); } });
       // 看过一次就不再重复弹；扩展图标上的角标会一直留着，直到装上新版
 
     } catch { /* 读不到状态就不提醒，不影响页面。 */ }
