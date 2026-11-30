@@ -55,3 +55,15 @@
 | 5 | 独立复审（review-b3）：`https()` 两个旧变体仅在 `0/false/NaN` 输入上有差异（非现实值）；修复 3 项：`search.ts:57` 漏迁移、appfeed 网络型操作超时 8 s → 20 s、`open-release-page` 发送补 `.catch`；另修复 5 个文件各 1 个孤立 `\r`（导致 git 视为二进制、整文件 diff） | 复审后 tsc / vitest / check:arch / build / 6 个冒烟 ✓ |
 
 冒烟覆盖：favorites-loading / favorites-subscriptions / favorite-transfer / favorites-recovery / space-content / space-favorite-actions / message-media / message-loading / dynamic-replies / dynamic-inline-reply / watch-later-groups / card-watch-later / update-reminder-flow / heatmap-extension / feed-preferences / message-sync / weather-system / weather-offline / sponsor-skip / danmaku-jump / app-auth-remember / privacy-preview / smoke / header-feedback / app-auth-feedback / app-feed-time 26/26 PASS。
+
+### Batch 3b — 测试类型检查与死工具
+
+| 步骤 | 内容 | 验证 |
+| --- | --- | --- |
+| 1 | `tsconfig.json` 单一配置覆盖 src + scripts + tests/unit + fixtures + `*-entry.ts`；新增 devDependency `@types/node@^22`；`allowJs` 让单测能 import `scripts/*.mjs` | `tsc --noEmit` 4 s，0 错误 |
+| 2 | 修正暴露的 5 处测试类型问题：`favorite-actions` 的 `nav()` mock 缺 `wbi_img`、`search-exact` 隐式 any、`architecture.test` 的 `dir` 可空、`settings.test` 标签循环泛型、`update-reminder.test` 的 `getSelf` 桩类型 | vitest 481 ✓ |
+| 3 | 删除无引用的 `tests/search-contrast.py`；`acquire-security-tools.mjs` 以 `npm run security:tools` 暴露 | |
+
+## 下一轮（round 2）候选
+
+按价值 ÷ 风险排序：T-B5-1 `tests/harness.mjs` + 110 个冒烟测试迁移；T-B4-3 `sheet.ts` / `settings-page.ts` 分叉合并；T-B4-2 `pages.css:1-16` 重复令牌块；T-B4-4 `ids.ts`；T-B4-6 图标去重；T-B2-5 `HEAD_ITEMS`；T-B3-5 格式化助手归一（需确认 Q-3）；T-B4-5 `useDismiss()`。

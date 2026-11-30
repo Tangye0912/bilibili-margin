@@ -57,8 +57,8 @@
 | ID | 任务 | 覆盖 | 状态 |
 | --- | --- | --- | --- |
 | T-B5-1 | `tests/harness.mjs`：`launchExtension`/`workerOf`/`seedSettings`/`check`/`report`；逐文件迁移 110 个冒烟测试；清理临时 profile | E1, E2 | todo |
-| T-B5-2 | `tsconfig` 覆盖 tests（独立 `tsconfig.tests.json` 或扩展 include） | E3 | todo |
-| T-B5-3 | 删除死工具：`acquire-security-tools.mjs`、`search-contrast.py`、8 个别名脚本、`comment-layout --baseline`；`security:check` 接入 CI | E7 | todo |
+| T-B5-2 | `tsconfig.json` 覆盖 `tests/unit`、`tests/fixtures`、`tests/*-entry.ts`（新增 `@types/node`，`allowJs` 以解析 `.mjs` 脚本导入）；修正暴露出的 5 处测试类型问题 | E3 | done |
+| T-B5-3 | 删除死工具：`tests/search-contrast.py`（无引用）；`acquire-security-tools.mjs` 挂到 `npm run security:tools`（是 `security:check` 的 Windows 装机助手，不是死代码）；`test:*` 别名保留（本地分组运行有价值）；`security:check` 接入 CI 需先验证 runner 上能装 gitleaks/osv/semgrep | E7 | done（CI 接入 blocked：需 CI 验证） |
 | T-B5-4 | 19 个孤儿测试：纳入 CI 或标记 local-only（`scripts/run-smoke.mjs` 统一入口） | E4 | todo（需 CI 验证） |
 | T-B5-5 | 解除 `weather↔weather-cn`、`dyn-pop↔filter-targets` type 循环；`bg/background.ts → ui/` 反向 | E8 | done（见 T-B1-7） |
 

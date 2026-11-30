@@ -11,7 +11,7 @@ const write = (rel: string, code: string) => {
   writeFileSync(join(d, rel), code);
 };
 afterEach(() => { if (dir) rmSync(dir, { recursive: true, force: true }); dir = null; });
-const fresh = () => { dir = mkdtempSync(join(tmpdir(), 'margin-arch-')); return dir; };
+const fresh = (): string => { dir = mkdtempSync(join(tmpdir(), 'margin-arch-')); return dir; };
 
 describe('layerOf', () => {
   it('content 下一级子目录独立成层，其余归 kernel', () => {
@@ -41,7 +41,7 @@ describe('analyze：对真实 src/ 的检查必须通过', () => {
 
 describe('analyze：违规 fixture 必须被报出来', () => {
   it('shared → content、kernel → ui、bg → ui、type-only 循环、页面模块被静态引用、Pages 键漂移', () => {
-    fresh();
+    const d = fresh();
     write('src/shared/a.ts', "import { x } from '../content/api/b'; export const y = x;\n");
     write('src/content/api/b.ts', 'export const x = 1;\n');
     write('src/content/bg/l.ts', "import { h } from '../ui/dom';\n");
@@ -51,7 +51,7 @@ describe('analyze：违规 fixture 必须被报出来', () => {
     write('src/content/main.ts', "type Pages = { home: typeof import('./pages/home') };\nconst load = (n: keyof Pages) => import(/* @vite-ignore */ n);\n");
     write('src/content/other.ts', "import { home } from './pages/home';\n");
     write('src/content/reexport.ts', "export { type H } from './pages/home';\n");
-    const { violations } = analyze(join(dir, 'src'));
+    const { violations } = analyze(join(d, 'src'));
     const tags = violations.map((v) => v.slice(0, v.indexOf(']') + 1)).sort();
     // reexport.ts 对 pages/home 只有 `export { type }`，不算静态依赖
     expect(tags).toEqual(['[cycle]', '[layer]', '[layer]', '[pages-static]', '[pages]']);
@@ -61,16 +61,16 @@ describe('analyze：违规 fixture 必须被报出来', () => {
   });
 
   it('kernel（content/core）不能依赖 ui/', () => {
-    fresh();
+    const d = fresh();
     write('src/content/ui/a.ts', 'export const a = 1;\n');
     write('src/content/k.ts', "import { a } from './ui/a'; export const k = a;\n");
-    expect(analyze(join(dir, 'src')).violations).toEqual(['[layer] content/core → content/ui: src/content/k.ts -> src/content/ui/a.ts']);
+    expect(analyze(join(d, 'src')).violations).toEqual(['[layer] content/core → content/ui: src/content/k.ts -> src/content/ui/a.ts']);
   });
 
   it('typeof import() 与动态 import() 页面模块是允许的', () => {
-    fresh();
+    const d = fresh();
     write('src/content/pages/home.ts', 'export const home = 1;\n');
     write('src/content/main.ts', "type Pages = { home: typeof import('./pages/home') };\nexport const load = () => import('./pages/home');\n");
-    expect(analyze(join(dir, 'src')).violations).toEqual([]);
+    expect(analyze(join(d, 'src')).violations).toEqual([]);
   });
 });

@@ -277,15 +277,17 @@ describe('单一校验器（ADR-0004）：loadSettings 和 sanitizeSettings 走�
 });
 
 describe('枚举表与标签', () => {
+  const labelsCover = <T extends string | number>(values: readonly T[], labels: Record<T, string>) => {
+    const options = optionsOf(values, labels);
+    expect(options.map(([v]) => v)).toEqual(values.map(String));
+    expect(options.every(([, label]) => !!label)).toBe(true);
+  };
+
   it('optionsOf 的每个值都有标签', () => {
-    for (const [values, labels] of [
-      [THEMES, THEME_LABELS], [ACCENTS, ACCENT_LABELS], [GLASS, GLASS_LABELS], [SEARCH_STYLES, SEARCH_STYLE_LABELS], [BG_MODES, BG_MODE_LABELS],
-      [HOME_TABS, HOME_TAB_LABELS], [HOME_WIDTHS, HOME_WIDTH_LABELS], [TITLE_FONTS, TITLE_FONT_LABELS], [FEED_LAYOUTS, FEED_LAYOUT_LABELS],
-      [COLS, COL_LABELS], [ZOOMS, ZOOM_LABELS], [RADII, RADIUS_LABELS], [FAV_COLUMNS, FAV_COLUMN_LABELS], [UPDATE_INTERVALS, UPDATE_INTERVAL_LABELS],
-    ] as const) {
-      expect(optionsOf(values, labels).map(([v]) => v)).toEqual(values.map(String));
-      expect(optionsOf(values, labels).every(([, label]) => !!label)).toBe(true);
-    }
+    labelsCover(THEMES, THEME_LABELS); labelsCover(ACCENTS, ACCENT_LABELS); labelsCover(GLASS, GLASS_LABELS); labelsCover(SEARCH_STYLES, SEARCH_STYLE_LABELS);
+    labelsCover(BG_MODES, BG_MODE_LABELS); labelsCover(HOME_TABS, HOME_TAB_LABELS); labelsCover(HOME_WIDTHS, HOME_WIDTH_LABELS); labelsCover(TITLE_FONTS, TITLE_FONT_LABELS);
+    labelsCover(FEED_LAYOUTS, FEED_LAYOUT_LABELS); labelsCover(COLS, COL_LABELS); labelsCover(ZOOMS, ZOOM_LABELS); labelsCover(RADII, RADIUS_LABELS);
+    labelsCover(FAV_COLUMNS, FAV_COLUMN_LABELS); labelsCover(UPDATE_INTERVALS, UPDATE_INTERVAL_LABELS);
     expect(Object.keys(HOME_BIT_LABELS).sort()).toEqual([...HOME_BITS].sort());
   });
 

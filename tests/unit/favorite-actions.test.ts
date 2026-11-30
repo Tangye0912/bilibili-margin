@@ -6,7 +6,7 @@ beforeEach(() => { vi.resetAllMocks(); vi.stubGlobal('document', { cookie: 'bili
 afterEach(() => vi.unstubAllGlobals());
 describe('收藏夹原站操作', () => {
   it.each(['move', 'copy'] as const)('%s 发送源、目标、当前用户和资源 ID，不自动重试', async action => {
-    vi.mocked(nav).mockResolvedValue({ isLogin: true, mid: 7 });
+    vi.mocked(nav).mockResolvedValue({ isLogin: true, mid: 7, wbi_img: { img_url: '', sub_url: '' } });
     const fetcher = vi.fn(async () => new Response(JSON.stringify({ code: 0 }))); vi.stubGlobal('fetch', fetcher);
     await transferFolderVideo(action, { id: 101, mid: 7 } as Folder, { id: 102, mid: 7 } as Folder, 123);
     const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
@@ -15,7 +15,7 @@ describe('收藏夹原站操作', () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
   it('同夹、订阅和其他账号不能移动；接口失败原样报告且不重试', async () => {
-    vi.mocked(nav).mockResolvedValue({ isLogin: true, mid: 7 });
+    vi.mocked(nav).mockResolvedValue({ isLogin: true, mid: 7, wbi_img: { img_url: '', sub_url: '' } });
     const fetcher = vi.fn(async () => new Response(JSON.stringify({ code: -400, message: '目标收藏夹不可用' }))); vi.stubGlobal('fetch', fetcher);
     const source = { id: 101, mid: 7 } as Folder;
     for (const target of [source, { id: 102, mid: 8 }, { id: 102, mid: 7, kind: 'collected' }]) await expect(transferFolderVideo('move', source, target as Folder, 123)).rejects.toThrow('自己的其他收藏夹');

@@ -53,7 +53,8 @@ beforeEach(() => {
 describe('更新提醒的定时任务', () => {
   it('商店安装即使无 update_url 也会撤销任务、提醒和角标', async () => {
     settings['margin:settings'] = { updateInterval: 6, privacyExternal: true };
-    vi.spyOn(chrome.management, 'getSelf').mockResolvedValue({ installType: 'normal' } as chrome.management.ExtensionInfo);
+    // @types/chrome 把 getSelf 的 promise 重载声明成 Promise<void>，这里的桩实际返回 ExtensionInfo
+    vi.spyOn(chrome.management, 'getSelf').mockResolvedValue({ installType: 'normal' } as unknown as never);
     existing = { name: 'margin:update-check', periodInMinutes: 360 } as chrome.alarms.Alarm;
     mocks.readReminder.mockResolvedValue({ tag: '0.60.99', url: '', at: 1 });
     await syncSchedule(); await runCheck();

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { exactFirst } from '../../src/content/search-exact-core';
 
 const on = { enabled: true, category: 'video', order: 'totalrank' };
-const item = (bvid, title) => ({ bvid, title });
+const item = (bvid: string, title: string) => ({ bvid, title });
 const target = item('BV1kuxM6bE2A', 'Photoshop 头发丝抠图完整教程');
 const first = item('BV1CoxY6YE4y', '另一部视频');
 const last = item('BV1111111111', '其他标题');

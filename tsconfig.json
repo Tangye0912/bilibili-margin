@@ -7,7 +7,9 @@
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "types": ["chrome", "vite/client"]
+    "allowJs": true,
+    "types": ["chrome", "vite/client", "node"]
   },
-  "include": ["src", "scripts"]
+  // 源码、构建脚本和 TypeScript 测试一起做类型检查；冒烟测试是 .mjs，不在此列。
+  "include": ["src", "scripts", "tests/unit", "tests/fixtures", "tests/*-entry.ts"]
 }

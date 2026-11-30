@@ -36,10 +36,12 @@
     "test:unit": "vitest run --dir tests",
     "test:privacy": "node tests/privacy-preview.mjs",
     "security:check": "node scripts/security-checks.mjs",
+    "security:tools": "node scripts/acquire-security-tools.mjs",
     "fonts": "python3 scripts/slice-fonts.py"
   },
   "devDependencies": {
     "@types/chrome": "^0.1.0",
+    "@types/node": "^22.20.7",
     "@vgpu/wgsl": "^0.6.0",
     "playwright": "^1.64.1",
     "typescript": "^5.6.0",
