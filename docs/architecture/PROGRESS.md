@@ -112,3 +112,16 @@
 | `bg/shaders.ts` 导出 `VERT` 与 `hex()`，program.ts / lens.ts 的相同副本删除；`dom.ts` 新增 `stripTags()`，command-palette（含一处 `void strip;` 死引用）/ hero-search / filter-targets 共用 | header-material / search-return / comment-feedback / sun-moon / home-width / smoke ✓ |
 
 保留（语义不同）：`hexToRgb` 两份输出范围不同（0–255 带灰回退 vs 0–1 归一化）；`VERT` 其余两份是 WebGL2 / 不同 attribute 名；`toVideo` 两份输入形状不同。
+
+## 验收对照（round 3，分支 11 个 commit）
+
+| 验收标准 | 证据 |
+| --- | --- |
+| 每种核心业务概念拥有明确的权威实现 | [README §3 权威登记表](README.md)：设置（`SCHEMA`）、页面识别（`routes.ts`）、挂载点 id（`ids.ts`）、原版标记（`native-mode.ts`）、HTTP 原语（`api/http.ts`）、运行时消息（`shared/messages.ts`）、模态层（`sheet.ts`）、未读事件（`api/account.ts`）、解析助手（`shared/parse.ts`）、测试启动器（`tests/harness.mjs`） |
+| 每个核心模块拥有清晰的职责和公开接口 | README §2 分层图 + 依赖规则 L1–L5 / C1 / P1 / K1–K2 / T1；`check:arch` 对 164 个文件 0 违规 |
+| 同一语义不存在未经说明的多套实现 | inventory.md 的 40 条偏离全部处理：done / dropped（附理由）/ blocked（Q-1…Q-4）；`git grep` 复核无裸 key、无重复 csrf/https/parse/VERT/strip |
+| 核心模块间不存在未经批准的循环依赖 | 依赖图：循环 2 → 0；反向边 5 → 0；`ALLOWED` 表为空；C1 规则防回归 |
+| 业务逻辑与 UI / 存储 / 框架和外部服务合理解耦 | `shared/` 不再依赖 `content/`；`bg/`、`footprint/`、`api/`、kernel 不再依赖 `ui/`；设置读写只经 `shared/settings.ts` |
+| 新增功能可以在明确的模块边界内完成 | 新增设置 = 接口一行 + `SCHEMA` 一行；新增页面 = 新建 `pages/*.ts` + `Pages` 一行（build 从目录派生，P1 校验）；新增消息 = 加类型 + 登记 `MESSAGE_KINDS`；新增冒烟测试 = 调 `launchExtension()` |
+| 已确定的关键架构规范具备自动化防回归检查 | `npm run build` = tsc（含 tests）+ `check:arch`；`tests/unit/architecture.test.ts` 用违规 fixture 验证检查器；CI `smoke.yml` 第一步跑 `check:arch` + 单测 |
+| 所有现有功能、数据兼容性和对外契约得到保留 | vitest 485；每批次迁移后相关冒烟全部重跑；round 3 末用 `test:smoke:all` 跑完整 128 个冒烟（结果见下）；`manifest.json` / 存储键 / 消息种类 / 页面模块清单均未变 |

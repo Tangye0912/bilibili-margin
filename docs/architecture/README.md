@@ -70,7 +70,8 @@ MARGIN 是 Chrome MV3 扩展（兼容 Firefox 140+），重设计 B 站首页、
 | 开场动画门控状态 | `src/content/intro-gate.ts` | 背景、天气、小电视眼睛和开场动画共用的状态 |
 | 天气数据模型 | `src/content/api/weather-model.ts` | Open-Meteo 与中央气象台两个数据源共用 |
 | 挂载点 DOM id / 「回到原版」会话标记 | `src/content/ids.ts`、`src/content/native-mode.ts` | CSS 内保留 id 字面量；MAIN 世界脚本保留 `margin:off` 字面量 |
-| 模态层骨架（遮罩 / inert / 焦点陷阱 / 关闭） | `src/content/ui/sheet.ts` `createSheetLayer()` | `createSheet` 与设置页都建在它上面 |
+| 模态层骨架（遮罩 / inert / 焦点陷阱 / 关闭） | `src/content/ui/sheet.ts` `createSheetLayer()` / `SHEET_EVENT` / `sheetOpen()` | `createSheet` 与设置页都建在它上面；`.sheeted` 切换统一查 `sheetOpen(app)` |
+| 顶栏未读角标事件 | `src/content/api/account.ts` `UNREAD_EVENT` / `sumUnread()` / `announceUnread()` | 消息页与悬停面板拿到未读数据后当场广播；header 直接用 |
 | B 站 JSON GET / 表单 POST / csrf / https | `src/content/api/http.ts` | `getJSON` / `getWbi` / `postForm` / `postJSON` / `csrf()` / `https()`；其他文件只 import |
 | 外部可选服务请求 | `src/shared/privacy.ts` `optionalFetch` | 唯一的隐私门控 + 超时 |
 | SW 请求排队 | `src/background/sw.ts` `serial` | 读写 `margin:activity` 必须经过它 |
@@ -97,7 +98,7 @@ MARGIN 是 Chrome MV3 扩展（兼容 Firefox 140+），重设计 B 站首页、
 | --- | --- | --- | --- |
 | 单元 | `tests/unit/*.test.ts` | `npm run test:unit` (vitest) | 纯逻辑：settings、filter、api 解析、footprint、weather |
 | 架构 | `scripts/check-architecture.mjs` + `tests/unit/architecture.test.ts` | `npm run check:arch`（`npm run build` 与 CI 自动执行） | 分层 K1/L1–L5、循环、页面清单 |
-| 冒烟（Playwright） | `tests/*.mjs`，公共启动器 `tests/harness.mjs`（`launchExtension` / `outDir` / `extDir`） | `node tests/x.mjs`，CI 见 `smoke.yml`；`SMOKE_EXT` 指定扩展目录，`SMOKE_OUT` 指定产物目录 | 离线伪造 B 站上的端到端行为与截图；新增冒烟测试必须用 harness，不要再手写 `launchPersistentContext` |
+| 冒烟（Playwright） | `tests/*.mjs`，公共启动器 `tests/harness.mjs`（`launchExtension` / `outDir` / `extDir`） | `node tests/x.mjs`，CI 见 `smoke.yml`；`npm run test:smoke:all` 本地一键跑完（`scripts/run-smoke.mjs`），`test:smoke:list` 列出 CI / 本地分工；`SMOKE_EXT` 指定扩展目录，`SMOKE_OUT` 指定产物目录 | 离线伪造 B 站上的端到端行为与截图；新增冒烟测试必须用 harness，不要再手写 `launchPersistentContext`（规则 T1） |
 | 安全 | `scripts/security-checks.mjs` | `npm run security:check` | gitleaks / semgrep / osv |
 
 ## 6. 相关文档
