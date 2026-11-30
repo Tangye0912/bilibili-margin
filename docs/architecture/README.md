@@ -49,8 +49,10 @@ MARGIN 是 Chrome MV3 扩展（兼容 Firefox 140+），重设计 B 站首页、
 | L3 | `content/api/` 不得 import `content/ui/` | 数据层不能依赖渲染层 |
 | L4 | `content/bg/`、`content/footprint/` 不得 import `content/ui/` | 子系统不得反向依赖组件层 |
 | L5 | `content/pages/*.ts` 不得被 `src/` 任何文件静态 import（仅允许 `typeof import()` 类型引用） | 页面模块按路由懒加载，静态引用会把它们拉回 `content.js` |
-| C1 | 不允许 import 循环（含 type-only） | 循环是职责泄漏的第一信号 |
-| P1 | `src/content/pages/*.ts` 文件名集合 ≡ `main.ts` 的 `Pages` 键 ≡ `build.mjs` 的 `PAGES` | 三者手工同步会在运行时 404 而非编译期报错 |
+| C1 | 不允许 import 循环（含 type-only；动态 `import()` 也计入） | 循环是职责泄漏的第一信号 |
+| P1 | `src/content/pages/*.ts` 文件名集合 ≡ `main.ts` 的 `Pages` 键；`build.mjs` 从目录派生清单 | 手工同步会在运行时 404 而非编译期报错 |
+| K1 | `content/core`（kernel）、`content/bg/`、`content/footprint/`、`content/api/` 不得依赖 `content/ui/`；需要共用的类型/状态下沉到 kernel（`content/*.ts`）或 `shared/` | UI 是最上层；kernel 在所有 content 子层之下 |
+| K2 | 只按路由懒加载的胶水代码放在 `content/pages/`（如 `pages/space-hooks.ts`），不放在 kernel | kernel 会被打进每个入口脚本 |
 
 ### 2.2 已批准的例外
 
@@ -62,15 +64,18 @@ MARGIN 是 Chrome MV3 扩展（兼容 Firefox 140+），重设计 B 站首页、
 | --- | --- | --- |
 | 设置 schema / 默认值 / 校验 | `src/shared/settings.ts` | 唯一校验入口；UI 选项列表从这里派生 |
 | 存储 key | `src/shared/*` 各领域文件顶部 `export const *_KEY` | `margin:settings` 为 `SETTINGS_KEY`；禁止裸字符串 |
-| 页面识别谓词 / `detailKind` / `redesignPage` | `src/content/routes.ts` | 只依赖 `Location`，无 import |
-| 挂载点 DOM id | `src/content/ids.ts`（规划中，见任务池 T-UI-4） | CSS 内保留字面量 |
+| 页面识别谓词 / `detailKind` / `currentVideo` / `SkinKind` | `src/content/routes.ts` | 只依赖 `Location`；`ui/`、`pages/` 不得再写 hostname/pathname 正则 |
+| DOM 工具（`h` / `icon` / `svg` / `fmt*` / `guardTyping`）与图标路径表 | `src/content/dom.ts`、`src/content/icon-library.ts` | kernel 层，无 DOMPurify；网络 HTML 清洗单独在 `ui/highlight.ts` |
+| 开场动画门控状态 | `src/content/intro-gate.ts` | 背景、天气、小电视眼睛和开场动画共用的状态 |
+| 天气数据模型 | `src/content/api/weather-model.ts` | Open-Meteo 与中央气象台两个数据源共用 |
+| 挂载点 DOM id | `src/content/ids.ts`（规划中，见任务池 T-B4-4） | CSS 内保留字面量 |
 | B 站 JSON GET / 表单 POST / csrf | `src/content/api/http.ts` | `getJSON` / `getWbi` / `postForm` / `postJSON` |
 | 外部可选服务请求 | `src/shared/privacy.ts` `optionalFetch` | 唯一的隐私门控 + 超时 |
 | SW 请求排队 | `src/background/sw.ts` `serial` | 读写 `margin:activity` 必须经过它 |
 | 运行时消息类型 | `src/shared/*` 各领域 `*Message` 类型（规划合并为 `shared/messages.ts`，T-INF-3） | |
 | 主世界 ↔ 隔离世界通信 | `localStorage['margin:cdn' | 'margin:autoplay-ext' | 'margin:off']` | MAIN 世界无法 import，属必要裸字符串 |
 | 设计令牌（Shadow DOM） | `src/content/styles/01-base.css` | 亮 DOM 镜像 `--m-*` 在 `watch.css`，`pages.css:1-16` 为重复（T-UI-2） |
-| 页面模块清单 | `src/content/pages/` 目录本身 | `build.mjs` 从目录派生 |
+| 页面模块清单 | `src/content/pages/` 目录本身 | `build.mjs` 从目录派生；`main.ts` 的 `Pages` 键由 `check:arch` 校验一致 |
 
 ## 4. 状态所有权
 
@@ -89,7 +94,7 @@ MARGIN 是 Chrome MV3 扩展（兼容 Firefox 140+），重设计 B 站首页、
 | 层 | 位置 | 运行 | 覆盖 |
 | --- | --- | --- | --- |
 | 单元 | `tests/unit/*.test.ts` | `npm run test:unit` (vitest) | 纯逻辑：settings、filter、api 解析、footprint、weather |
-| 架构 | `scripts/check-architecture.mjs` + `tests/unit/architecture.test.ts` | `npm run check:arch` | 分层、循环、页面清单 |
+| 架构 | `scripts/check-architecture.mjs` + `tests/unit/architecture.test.ts` | `npm run check:arch`（`npm run build` 与 CI 自动执行） | 分层 K1/L1–L5、循环、页面清单 |
 | 冒烟（Playwright） | `tests/*.mjs` | `node tests/x.mjs`，CI 见 `smoke.yml` | 离线伪造 B 站上的端到端行为与截图 |
 | 安全 | `scripts/security-checks.mjs` | `npm run security:check` | gitleaks / semgrep / osv |
 

@@ -8,12 +8,13 @@
 
 | ID | 任务 | 覆盖 | 状态 |
 | --- | --- | --- | --- |
-| T-B1-1 | `md5.ts` 移至 `src/shared/`，更新 3 处 import | C1 | doing |
-| T-B1-2 | 删除死的 `palette` 设置（settings/app/shell/watch/background/tv-eyes/test） | A3 | doing |
-| T-B1-3 | 导出 `SETTINGS_KEY`；替换 sw.ts / privacy.ts / search-history.ts 裸字面量（search-history 改走 `onSettingsChange`）；`ui/update-reminder.ts` 用 `UPDATE_REMINDER_KEY`；导出 `LEGACY_ACTIVITY_KEY` 给 `ui/footprint.ts` | A6, C8 | doing |
-| T-B1-4 | 新建 `src/content/routes.ts`：所有页面谓词 + 唯一 `detailKind` + `currentVideo`；删除 `ui/detail.ts` 副本与 `main.ts:485` 第三份；`SkinKind` 迁出 `ui/watch.ts` | B1, B2, B3 | doing |
-| T-B1-5 | `build.mjs`：PAGES 由目录派生；Vite 基础配置抽成 `base()` | E5 | doing |
-| T-B1-6 | `scripts/check-architecture.mjs`（L1–L5, C1, P1）+ `npm run check:arch`，接入 `build` 与 CI；`tests/unit/routes.test.ts`、`architecture.test.ts` | E6 | doing |
+| T-B1-1 | `md5.ts` 移至 `src/shared/`，更新 3 处 import | C1 | done |
+| T-B1-2 | 删除死的 `palette` 设置（settings/app/shell/watch/background/tv-eyes/test） | A3 | done |
+| T-B1-3 | 导出 `SETTINGS_KEY`；替换 sw.ts / privacy.ts / search-history.ts 裸字面量（search-history 改走 `onSettingsChange`）；`ui/update-reminder.ts` 用 `UPDATE_REMINDER_KEY`；导出 `LEGACY_ACTIVITY_KEY` 给 `ui/footprint.ts` | A6, C8 | done |
+| T-B1-4 | 新建 `src/content/routes.ts`：所有页面谓词 + 唯一 `detailKind` + `currentVideo`；删除 `ui/detail.ts` 副本与 `main.ts:485` 第三份；`SkinKind` 迁出 `ui/watch.ts` | B1, B2, B3 | done |
+| T-B1-5 | `build.mjs`：PAGES 由目录派生；Vite 基础配置抽成 `base()` | E5 | done |
+| T-B1-6 | `scripts/check-architecture.mjs`（L1–L5, C1, P1, K1）+ `npm run check:arch`，接入 `build` 与 CI；`tests/unit/routes.test.ts`、`architecture.test.ts` | E6 | done |
+| T-B1-7 | kernel 下沉：`ui/dom.ts` → `content/dom.ts`（`highlight` 独立为 `ui/highlight.ts`）、`ui/icon-library.ts` → `content/icon-library.ts`、`ui/intro/gate.ts` → `content/intro-gate.ts`、`content/space-hooks.ts` → `pages/space-hooks.ts`；天气类型 → `api/weather-model.ts`。依赖图：循环 2→0，反向边 3→0 | D5, E8 | done |
 
 ## 批次 2 — 设置域归一
 
@@ -40,7 +41,7 @@
 
 | ID | 任务 | 覆盖 | 状态 |
 | --- | --- | --- | --- |
-| T-B4-1 | 拆 `dom.ts`：`dom-core.ts`（h/svg/icon/guardTyping/fmt*）与 `dom.ts`（highlight/DOMPurify）；替换 6 处手写工厂 | D5 | todo |
+| T-B4-1b | 用 `content/dom.ts` 的 `h()` 替换 light-DOM 脚本里 6 处手写 SVG / 元素工厂（glass-folder、dynamic-glass、liquid-glass、folder-pocket、triple、weather、send-button、search-exact） | D5 | todo |
 | T-B4-2 | 删除 `pages.css:1-16` 重复令牌块 | D1 | todo |
 | T-B4-3 | `sheet.ts` 抽 `createSheetLayer()`；`settings-page.ts` 复用；`closeButton()` 统一 `sheet-x`/`dw-close` | D3 | todo |
 | T-B4-4 | `ids.ts` 常量化 8 个挂载点 id | B5 | todo |
@@ -59,7 +60,7 @@
 | T-B5-2 | `tsconfig` 覆盖 tests（独立 `tsconfig.tests.json` 或扩展 include） | E3 | todo |
 | T-B5-3 | 删除死工具：`acquire-security-tools.mjs`、`search-contrast.py`、8 个别名脚本、`comment-layout --baseline`；`security:check` 接入 CI | E7 | todo |
 | T-B5-4 | 19 个孤儿测试：纳入 CI 或标记 local-only（`scripts/run-smoke.mjs` 统一入口） | E4 | todo（需 CI 验证） |
-| T-B5-5 | 解除 `weather↔weather-cn`、`dyn-pop↔filter-targets` type 循环；`bg/background.ts → ui/` 反向 | E8 | todo |
+| T-B5-5 | 解除 `weather↔weather-cn`、`dyn-pop↔filter-targets` type 循环；`bg/background.ts → ui/` 反向 | E8 | done（见 T-B1-7） |
 
 ## 待确认事项（产品 / 重大决策）
 

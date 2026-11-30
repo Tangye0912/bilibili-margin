@@ -9,7 +9,7 @@
 
 ## 决策
 
-1. 新建 `src/content/routes.ts`，**零 import**，只依赖 `Location`。所有谓词签名 `(loc: Location = location)`，便于单测。
+1. 新建 `src/content/routes.ts`，除 `RedesignPage` 纯类型外零 import，只看 `Location`（`Address = Pick<Location, 'hostname'|'pathname'|'search'>`，测试可传 `URL`）。所有谓词签名 `(loc: Address = location)`。
 2. `main.ts` 与 `ui/detail.ts` 都从 `routes.ts` import `detailKind`；删除两份本地实现。
 3. `currentVideo()` 放入 `routes.ts`，danmaku-jump / sponsor-skip 共用。
 4. `SkinKind` 类型迁入 `routes.ts`，`ui/watch.ts` 改为 re-export；`main.ts` 不再为 4 个字符串联合静态 type-import 懒加载页面模块。
@@ -22,6 +22,6 @@
 
 ## 后果
 
-- 正面：修改一条路由只改一个文件；单测可用 URL 表直接覆盖。
+- 正面：修改一条路由只改一个文件；`tests/unit/routes.test.ts` 用 URL 表直接覆盖（含 iframe 顶层判断、`?p=` 校验、`ftype=collect` 例外）。
 - 负面：`danmaku-airborne.ts` 的 `hasPlayerPage()` 与 `autoplay-ext.ts` 的 bangumi 判断因 MAIN 世界 / 刻意更宽的范围暂不并入，加注释说明。
 - 防回归：`tests/unit/routes.test.ts`；`check-architecture.mjs` L5 确保页面模块不被静态引用。
