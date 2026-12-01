@@ -1,7 +1,7 @@
 import { h, icon, ICONS } from '../dom';
 import type { Sheet } from './sheet';
 import { uiReducedMotion } from '../motion';
-import { containModalFocus } from './modal-focus';
+import { createSheetLayer } from './sheet';
 
 export interface SettingsSection {
   id: string;
@@ -30,25 +30,11 @@ export function createSettingsPage(opts: { title: string; eyebrow: string; onOpe
   const searchBox = h('label', { class: 'stg-search' }, icon(ICONS.search), search, h('kbd', {}, 'Esc'));
   const countBadge = h('span', { class: 'stg-mod-count', hidden: true });
   const modifiedBtn = h('button', { type: 'button', class: 'stg-mod-filter', 'aria-pressed': 'false' }, '仅显示已更改', countBadge);
-  const closeBtn = h('button', { class: 'sheet-x', title: '关闭', 'aria-label': '关闭' }, icon(ICONS.close));
   const nav = h('nav', { class: 'stg-nav', role: 'tablist', 'aria-orientation': 'vertical', 'aria-label': '设置分组' });
   const indicator = h('span', { class: 'stg-indicator', 'aria-hidden': 'true' });
   nav.append(indicator);
   const main = h('div', { class: 'stg-main' });
   const body = h('div', { class: 'sheet-body stg-body' }, nav, main);
-  const panel = h('aside', {
-    class: 'sheet stg', role: 'dialog', 'aria-modal': 'true', 'aria-label': opts.title, tabindex: -1,
-  },
-  h('header', { class: 'sheet-head stg-head' },
-    h('div', { class: 'stg-title' },
-      h('div', { class: 'eyebrow' }, h('span', { class: 'en' }, opts.eyebrow)),
-      h('h2', {}, opts.title)),
-    searchBox, modifiedBtn, closeBtn),
-  body);
-  const scrim = h('div', { class: 'scrim' });
-  const el = h('div', { class: 'sheet-layer stg-layer', 'data-open': 'false' }, scrim, panel);
-  // 关着的时候整层 inert：里面的控件不进 Tab 顺序、读屏也跳过
-  el.inert = true;
 
   const sections: SettingsSection[] = [];
   const drawerStates = new Map<HTMLElement, boolean>();
@@ -61,7 +47,7 @@ export function createSettingsPage(opts: { title: string; eyebrow: string; onOpe
     indicatorFrame = 0;
     const animate = animateIndicator;
     animateIndicator = false;
-    if (el.dataset.open !== 'true') return;
+    if (!layer.isOpen()) return;
     const button = sections.find(s => s.id === active)?.btn;
     if (!button || !button.isConnected || !button.offsetWidth) return;
     const previous = indicator.getBoundingClientRect();
@@ -135,12 +121,12 @@ export function createSettingsPage(opts: { title: string; eyebrow: string; onOpe
   const applyFilter = (navigate = false) => {
     const q = search.value.trim().toLowerCase();
     const filtering = !!q || modifiedOnly;
-    const wasFiltering = el.hasAttribute('data-searching');
+    const wasFiltering = layer.el.hasAttribute('data-searching');
     if (filtering && !wasFiltering) {
       preSearch = active;
       for (const drawer of main.querySelectorAll<HTMLElement>('.sd')) drawerStates.set(drawer, drawer.hasAttribute('data-open'));
     }
-    el.toggleAttribute('data-searching', filtering);
+    layer.el.toggleAttribute('data-searching', filtering);
     modifiedBtn.setAttribute('aria-pressed', String(modifiedOnly));
     let total = 0, first = '', firstTitle = '', activeHasHits = false;
     for (const s of sections) {
@@ -226,32 +212,34 @@ export function createSettingsPage(opts: { title: string; eyebrow: string; onOpe
     show(sections[n].id, true);
   });
 
-  let releaseFocus: (() => void) | null = null;
-  const api: SettingsPage = {
-    el, body, section, refresh: () => applyFilter(), focusFilter: () => modifiedBtn.focus({ preventScroll: true }),
-    open() {
-      if (api.isOpen()) return;
-      el.dataset.open = 'true';
-      el.inert = false;
-      releaseFocus = containModalFocus(el, panel, () => api.close());
+  // 外壳（遮罩 / inert / 焦点陷阱 / 关闭）来自 createSheetLayer；这里只保留搜索复位和指示器清理
+  const layer = createSheetLayer({
+    title: opts.title,
+    layerClass: 'stg-layer',
+    panelClass: 'stg',
+    head: (closeBtn) => h('header', { class: 'sheet-head stg-head' },
+      h('div', { class: 'stg-title' },
+        h('div', { class: 'eyebrow' }, h('span', { class: 'en' }, opts.eyebrow)),
+        h('h2', {}, opts.title)),
+      searchBox, modifiedBtn, closeBtn),
+    body,
+    afterOpen() {
       clearSearch();
       activate(active || sections[0]?.id || '');
       body.scrollTop = 0;
-      opts.onOpen?.();
-      el.dispatchEvent(new CustomEvent('margin:sheet', { bubbles: true }));
     },
-    close() {
-      if (!api.isOpen()) return;
-      el.dataset.open = 'false';
-      el.inert = true;
+    beforeClose() {
       cancelAnimationFrame(indicatorFrame); indicatorFrame = 0; animateIndicator = false;
       clearSearch();
-      el.dispatchEvent(new CustomEvent('margin:sheet', { bubbles: true }));
-      releaseFocus?.(); releaseFocus = null;
     },
-    isOpen: () => el.dataset.open === 'true',
+    onOpen: opts.onOpen,
+  });
+
+  const api: SettingsPage = {
+    el: layer.el, body, section, refresh: () => applyFilter(), focusFilter: () => modifiedBtn.focus({ preventScroll: true }),
+    open: layer.open,
+    close: layer.close,
+    isOpen: layer.isOpen,
   };
-  closeBtn.addEventListener('click', () => api.close());
-  scrim.addEventListener('click', () => api.close());
   return api;
 }
